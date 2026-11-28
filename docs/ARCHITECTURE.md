@@ -69,13 +69,15 @@ Deterministic patterns cover bearer tokens, JWTs, authorization headers, passwor
 
 Detection reduces risk but is not claimed infallible. Private mode creates no application cloud inference path.
 
+Downloads go through the same firewall. **Download sanitized** on the logs page and the Markdown and JSON incident reports redact every string field separately, so a pattern cannot consume a JSON quote, and one firewall per file keeps placeholders consistent. Reports include the timeline, evidence with its verification status, hypotheses with their source and uncertainty, and the inference record for that incident.
+
 ## Offline behavior
 
 The service worker precaches the application shell and static build assets. IndexedDB supports incident history, replay, deterministic investigation, exports, and pending cloud stages while offline. On-device inference additionally needs Chrome Desktop 139+, flags, downloaded model, compatible hardware, and prior user initialization. Cloud work resumes only after connectivity and consent checks.
 
 ## Recovery authorization
 
-Model output cannot become a command. The browser displays structured recommendations. Only known scenario action types may reach the collector. The user must approve each action. The audit record stores proposal, reason, approval time, result, and health verification. Production targets remain manual guidance.
+Model output cannot become a command. The browser displays structured recommendations. Only known scenario action types may reach the collector. The incident page names the sandbox target before the user approves, and the user must approve each action. The audit record stores proposal, reason, approval time, result, and health verification. Production targets remain manual guidance.
 
 ## Cross-platform extension
 
