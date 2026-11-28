@@ -4,7 +4,7 @@ services:
     image: postgres:17-alpine
     environment:
       POSTGRES_USER: incidentiq
-      POSTGRES_PASSWORD: incidentiq
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-incidentiq}
       POSTGRES_DB: shop
     volumes:
       - ./demo/database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -19,13 +19,14 @@ services:
     build:
       context: .
       dockerfile: apps/collector/Dockerfile
+    init: true
     environment:
       HOST: 0.0.0.0
       PORT: 8787
-      COLLECTOR_TOKEN: incidentiq-demo-token
-      ALLOWED_ORIGINS: http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173,http://127.0.0.1:4173
+      COLLECTOR_TOKEN: ${COLLECTOR_TOKEN:-incidentiq-demo-token}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173,http://127.0.0.1:4173}
       SCENARIO_CONTROLLER_URL: http://scenarios:8790
-      SCENARIO_TOKEN: incidentiq-scenario-token
+      SCENARIO_TOKEN: ${SCENARIO_TOKEN:-incidentiq-scenario-token}
     ports: ["127.0.0.1:8787:8787"]
     depends_on:
       scenarios: { condition: service_healthy }
@@ -40,9 +41,10 @@ services:
     build:
       context: .
       dockerfile: demo/scenarios/Dockerfile
+    init: true
     environment:
       PORT: 8790
-      SCENARIO_TOKEN: incidentiq-scenario-token
+      SCENARIO_TOKEN: ${SCENARIO_TOKEN:-incidentiq-scenario-token}
     ports: ["127.0.0.1:8790:8790"]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8790/health"]
@@ -56,14 +58,15 @@ services:
     build:
       context: .
       dockerfile: demo/runtime/Dockerfile
+    init: true
     environment: &demo-env
       SERVICE_NAME: gateway
       PORT: 4100
       COLLECTOR_URL: http://collector:8787
-      COLLECTOR_TOKEN: incidentiq-demo-token
+      COLLECTOR_TOKEN: ${COLLECTOR_TOKEN:-incidentiq-demo-token}
       SCENARIO_URL: http://scenarios:8790
-      SCENARIO_TOKEN: incidentiq-scenario-token
-      DATABASE_URL: postgres://incidentiq:incidentiq@database:5432/shop
+      SCENARIO_TOKEN: ${SCENARIO_TOKEN:-incidentiq-scenario-token}
+      DATABASE_URL: postgres://incidentiq:${POSTGRES_PASSWORD:-incidentiq}@database:5432/shop
     ports: ["127.0.0.1:4100:4100"]
     depends_on:
       collector: { condition: service_healthy }
@@ -118,6 +121,18 @@ services:
     healthcheck:
       <<: *demo-health
       test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:4103/health"]
+
+  traffic:
+    build:
+      context: .
+      dockerfile: demo/traffic/Dockerfile
+    init: true
+    environment:
+      TRAFFIC_TARGET: http://gateway:4100/checkout
+      TRAFFIC_INTERVAL_MS: ${TRAFFIC_INTERVAL_MS:-1000}
+    depends_on:
+      gateway: { condition: service_healthy }
+    networks: [incidentiq]
 
 networks:
   incidentiq:

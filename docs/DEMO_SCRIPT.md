@@ -8,7 +8,7 @@ Open Overview. State: “When infrastructure fails, cloud-only intelligence can 
 
 ## 0:20–0:50 — Inject a real failure
 
-Start Scenario A from the connected demo controls. Open Live Logs. Show correlated IDs and actual database connection errors flowing through gateway, orders, and payments. Open the service map and show downstream degradation.
+Inject the database outage with the `curl` command in the README. The traffic service keeps checkouts flowing, so failures appear within a second. Open Live Logs. Show correlated IDs and actual database connection errors flowing through gateway, orders, and payments. Open the service map and show downstream degradation.
 
 ## 0:50–1:20 — Local-first investigation
 

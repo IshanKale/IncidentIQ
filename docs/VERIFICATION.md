@@ -29,6 +29,12 @@ Integrated Docker and browser smoke checks verified:
 - An approved allowlisted recovery reset the scenario, and the next checkout succeeded.
 - The production service worker controlled the page and reloaded the application shell offline.
 
+## Docker smoke test
+
+`npm run smoke` checks a running Compose stack end to end. It waits for the collector and gateway health checks, confirms a baseline checkout returns 200, injects `database-outage`, confirms checkout returns 503, waits for the collector to report an open critical incident, approves `restore-dependency` on `database`, and confirms checkout returns 200 again. CI runs it in the `docker-smoke` job after `docker compose up --build --detach --wait`.
+
+Run on 2026-11-28 on macOS with Docker 28.5.1 and Node.js 26.13.1, against a fresh `docker compose up --build`: all eight services started, the traffic service sent checkouts, and every smoke step passed. The same run passed `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:demo`, `npm run build`, `npm run test:e2e`, and `npm run docker:validate`.
+
 ## Real Firebase inference
 
 Partially verified against Firebase project `incidentiq-59bfc` on 2026-11-28. Public web configuration, a reCAPTCHA Enterprise App Check site key, and a registered localhost debug token were supplied through ignored local environment data.
