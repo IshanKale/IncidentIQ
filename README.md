@@ -27,7 +27,7 @@ Cloud-only incident assistants can become unavailable during network failures. R
 - Hosted synthetic replay and connected Docker demo modes.
 - PostgreSQL-backed e-commerce failure scenarios.
 - Human-approved allowlisted recovery actions.
-- IndexedDB retention, offline application shell, and queued work.
+- IndexedDB retention and an offline application shell.
 - Markdown and JSON incident report export.
 
 ## Architecture
@@ -50,7 +50,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for security boundaries and dat
 
 ## Requirements
 
-- Node.js 24.12 or newer
+- Node.js 24.12 or newer (`.nvmrc` pins 24, so `nvm use` selects it)
 - npm 11 or newer
 - Chrome Desktop 139 or newer for on-device inference
 - Docker with Compose for the connected demo
@@ -114,7 +114,24 @@ cp .env.example .env
 npm run demo
 ```
 
-The compose environment starts gateway, orders, payments, inventory, PostgreSQL, collector, and constrained scenario controller. Configure the browser for connected mode with the same collector URL and token.
+The compose environment starts gateway, orders, payments, inventory, PostgreSQL, the collector, the constrained scenario controller, and a traffic service. The traffic service sends one checkout through the gateway every second (`TRAFFIC_INTERVAL_MS`), so injected failures produce telemetry without manual requests. Compose reads `COLLECTOR_TOKEN`, `SCENARIO_TOKEN`, and `POSTGRES_PASSWORD` from `.env` and falls back to the demo values.
+
+To watch the demo in the browser:
+
+1. Run `npm run dev:web` and open `http://localhost:5173`.
+2. Select **Connected collector** in the top bar.
+3. Inject a failure:
+
+   ```bash
+   curl -X POST http://localhost:8790/inject \
+     -H 'content-type: application/json' \
+     -H 'x-scenario-token: incidentiq-scenario-token' \
+     -d '{"scenario":"database-outage"}'
+   ```
+
+4. Open **Incidents** and approve the proposed recovery.
+
+The web app sends `VITE_COLLECTOR_TOKEN` to the collector. Keep it equal to `COLLECTOR_TOKEN` if you change either one.
 
 Available scenarios:
 
@@ -130,17 +147,27 @@ Validate Compose without starting it:
 npm run docker:validate
 ```
 
+Check the running stack end to end. The script injects a database outage, waits for the collector to report a critical incident, approves the allowlisted recovery, and confirms checkout succeeds again:
+
+```bash
+npm run smoke
+```
+
 ## Testing
 
 ```bash
 npm run lint
 npm run typecheck
 npm run test
-npx playwright install chromium
+npm run test:demo
 npm run test:e2e
 npm run build
 npm run docker:validate
 ```
+
+`npm run lint` checks every workspace, the demo services, and the tests. `npm run test:demo` runs the Node test runner suites in `demo/`. The end-to-end tests use the installed Google Chrome through Playwright's `chrome` channel.
+
+CI runs these checks on every pull request in three jobs: validation, end-to-end tests, and a Docker smoke test that runs `npm run smoke` against the full stack.
 
 Automated tests use doubles only around isolated SDK boundaries. Production and hosted demo inference paths do not return simulated model responses. Real AI checks require Firebase configuration and compatible hardware; record results in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
