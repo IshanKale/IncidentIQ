@@ -1,0 +1,124 @@
+name: incidentiq-demo
+services:
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: incidentiq
+      POSTGRES_PASSWORD: incidentiq
+      POSTGRES_DB: shop
+    volumes:
+      - ./demo/database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U incidentiq -d shop"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [incidentiq]
+
+  collector:
+    build:
+      context: .
+      dockerfile: apps/collector/Dockerfile
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8787
+      COLLECTOR_TOKEN: incidentiq-demo-token
+      ALLOWED_ORIGINS: http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173,http://127.0.0.1:4173
+      SCENARIO_CONTROLLER_URL: http://scenarios:8790
+      SCENARIO_TOKEN: incidentiq-scenario-token
+    ports: ["127.0.0.1:8787:8787"]
+    depends_on:
+      scenarios: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8787/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [incidentiq]
+
+  scenarios:
+    build:
+      context: .
+      dockerfile: demo/scenarios/Dockerfile
+    environment:
+      PORT: 8790
+      SCENARIO_TOKEN: incidentiq-scenario-token
+    ports: ["127.0.0.1:8790:8790"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8790/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [incidentiq]
+
+  gateway:
+    &demo-service
+    build:
+      context: .
+      dockerfile: demo/runtime/Dockerfile
+    environment: &demo-env
+      SERVICE_NAME: gateway
+      PORT: 4100
+      COLLECTOR_URL: http://collector:8787
+      COLLECTOR_TOKEN: incidentiq-demo-token
+      SCENARIO_URL: http://scenarios:8790
+      SCENARIO_TOKEN: incidentiq-scenario-token
+      DATABASE_URL: postgres://incidentiq:incidentiq@database:5432/shop
+    ports: ["127.0.0.1:4100:4100"]
+    depends_on:
+      collector: { condition: service_healthy }
+      orders: { condition: service_healthy }
+    healthcheck: &demo-health
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:4100/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [incidentiq]
+
+  orders:
+    <<: *demo-service
+    environment:
+      <<: *demo-env
+      SERVICE_NAME: orders
+      PORT: 4101
+    ports: []
+    depends_on:
+      collector: { condition: service_healthy }
+      payments: { condition: service_healthy }
+      inventory: { condition: service_healthy }
+      database: { condition: service_healthy }
+    healthcheck:
+      <<: *demo-health
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:4101/health"]
+
+  payments:
+    <<: *demo-service
+    environment:
+      <<: *demo-env
+      SERVICE_NAME: payments
+      PORT: 4102
+    ports: []
+    depends_on:
+      collector: { condition: service_healthy }
+      database: { condition: service_healthy }
+    healthcheck:
+      <<: *demo-health
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:4102/health"]
+
+  inventory:
+    <<: *demo-service
+    environment:
+      <<: *demo-env
+      SERVICE_NAME: inventory
+      PORT: 4103
+    ports: []
+    depends_on:
+      collector: { condition: service_healthy }
+      database: { condition: service_healthy }
+    healthcheck:
+      <<: *demo-health
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:4103/health"]
+
+networks:
+  incidentiq:
+    driver: bridge

@@ -1,0 +1,36 @@
+{
+  "name": "incidentiq",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "demo/*"
+  ],
+  "scripts": {
+    "dev": "npm-run-all --parallel dev:web dev:collector",
+    "dev:web": "npm run dev -w @incidentiq/web",
+    "dev:collector": "npm run dev -w @incidentiq/collector",
+    "demo": "docker compose up --build",
+    "lint": "npm run lint --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "build": "npm run build --workspaces --if-present",
+    "docker:validate": "docker compose config --quiet"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0",
+    "@types/node": "^24.10.1",
+    "eslint": "^9.39.1",
+    "npm-run-all2": "^8.0.4",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^4.0.14"
+  },
+  "engines": {
+    "node": ">=24.12"
+  }
+}

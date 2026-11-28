@@ -1,0 +1,9 @@
+{
+  "name": "IncidentIQ",
+  "short_name": "IncidentIQ",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090b10",
+  "theme_color": "#090b10",
+  "description": "Privacy-first hybrid AI site reliability engineer"
+}

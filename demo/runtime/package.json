@@ -1,0 +1,8 @@
+{
+  "name": "@incidentiq/demo-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node src/service.mjs" },
+  "dependencies": { "pg": "^8.16.3" }
+}
