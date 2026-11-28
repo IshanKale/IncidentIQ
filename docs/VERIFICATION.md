@@ -9,12 +9,13 @@ Verified locally on 2026-11-29. Host: Linux, Node.js 20.19.5, npm 11.11.0, Googl
 | `npm install` | Completed; lockfile present |
 | `npm run lint` | Passed |
 | `npm run typecheck` | Passed all workspaces |
-| `npm test` | Passed: 14 files, 40 tests |
+| `npm test` | Passed: 19 files, 70 tests |
 | `npm run test:benchmark` | Passed: 1 file, 2 known-scenario benchmark tests |
-| `npm run build` | Passed; largest chunk 260.79 kB raw / 82.91 kB gzip |
-| `npm run test:e2e` | Passed: 8 local tests; hosted run passed all 10 desktop/mobile tests |
+| `npm run test:demo` | Passed: 3 Node demo tests |
+| `npm run build` | Passed; largest chunk 261.65 kB raw / 83.23 kB gzip |
+| `npm run test:e2e` | Passed: 14 local tests; hosted run passed all 16 desktop/mobile tests |
 | `npm run docker:validate` | Passed |
-| `docker compose up --build -d` | Passed; all seven services healthy |
+| `docker compose up --build -d` | Passed; all eight services healthy |
 | `npm audit --omit=dev` | 4 high, 0 critical; Firebase Firestore/grpc transitive chain |
 
 Coverage includes normalization, privacy redaction, incident grouping, routing policy, cloud consent, evidence validation, malformed output, prompt budgets, duplicate clustering, quota cooldown, concurrency isolation, persistence hydration, queue retry bounds, collector ingestion, recovery authorization, and sustained verification.
@@ -57,7 +58,7 @@ Automatic Hybrid fallback:
 
 App Check initialized without rejection. Production token exchange previously passed on `incidentiq-59bfc.web.app`. No debug token or private credential is stored in the repository.
 
-After the 2026-11-29 deployment, a production Cloud-mode investigation again succeeded: log analysis took 5,094 ms and the four-stage root-cause batch took 4,392 ms. The hosted UI displayed `IN CLOUD` on all five stages. Fresh production screenshots were captured from these observed results. Hosted first-time-judge, route, mobile, and persistence E2E checks passed `10/10`.
+After the final 2026-11-29 deployment, a production Cloud-mode investigation again succeeded: log analysis took 5,440 ms and the four-stage root-cause batch took 4,053 ms. The hosted UI displayed `IN CLOUD` on all five stages. Fresh production screenshots were captured from these observed results. Hosted first-time-judge, route, mobile, export, pause, recovery, and persistence E2E checks passed `16/16`.
 
 ## On-device and offline verification
 

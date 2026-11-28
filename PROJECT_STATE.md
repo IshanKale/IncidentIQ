@@ -8,15 +8,15 @@
 - Implemented Firebase AI Logic modes, App Check, five responsibilities in two model calls, evidence validation, and deterministic fallback.
 - Implemented responsive React PWA, complete IndexedDB hydration, hosted replay, and authenticated connected monitoring.
 - Implemented privacy firewall, collector, real Docker services, three failure modes, and approved recovery.
-- Passed lint, typecheck, 40 unit/integration tests, 2 benchmark tests, 8 local E2E tests, production build, and Compose validation.
-- Started all seven Docker services; verified telemetry, incident grouping, recovery, and three post-recovery checkout checks.
+- Passed lint, typecheck, 70 unit/integration tests, 2 benchmark tests, 3 demo tests, 14 local E2E tests, production build, and Compose validation.
+- Started all eight Docker services; verified sustained traffic, telemetry, incident grouping, recovery, and three post-recovery checkout checks.
 - Verified production application-shell reload offline.
 - Configured Firebase project `incidentiq-59bfc` locally with reCAPTCHA Enterprise App Check.
 - Verified successful Firebase AI Logic `gemini-3.5-flash-lite` calls and SDK-reported `IN_CLOUD` metadata.
 - Verified Hybrid automatic cloud fallback in a fresh Chrome context where the local model was unavailable.
 - Added model-specific quota cooldown, prompt budgets, duplicate clustering, queue bounds, concurrency isolation, and Outage Survival Mode.
 - Deployed Firebase Hosting at `https://incidentiq-59bfc.web.app` and verified production App Check exchange.
-- Redeployed optimized build; hosted E2E passed 10/10 across desktop and mobile.
+- Redeployed combined optimized build; hosted E2E passed 16/16 across desktop and mobile.
 - Added fresh screenshots captured from successful deployed cloud inference.
 
 ## Decisions
