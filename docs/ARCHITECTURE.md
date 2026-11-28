@@ -39,7 +39,28 @@ The service map renders configured dependencies. AI-proposed relationships remai
 
 ## Collector
 
-The Fastify collector accepts bounded JSON events, validates them with shared Zod contracts, assigns stable IDs, streams them over SSE, and keeps a capped memory buffer. Strict origins, a bearer token, request limits, and rate limits protect local ingestion. It exposes only allowlisted scenario actions.
+The Fastify collector accepts bounded JSON events, validates them with the shared `telemetryEventSchema`, assigns stable IDs, streams them over SSE, and keeps a capped memory buffer. Strict origins, the `x-incidentiq-token` header, request limits, and rate limits protect local ingestion. Recovery uses the same allowlist as `isRecoveryAllowed` in `packages/telemetry`.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Liveness. No token required. |
+| `GET /v1/snapshot` | Buffered events, service nodes, and incidents. |
+| `GET /v1/events?limit=<n>` | The latest `<n>` events, from 1 to 500. |
+| `POST /v1/telemetry` | Ingest one event. Returns `202`. |
+| `POST /v1/ingest/file` | Ingest NDJSON as `{"content": "<lines>"}`. Returns `207` when some lines are rejected. |
+| `GET /v1/stream` | Server-sent events: `telemetry`, `service`, `incident`, `recovery`, and `scenario`. |
+| `GET /v1/scenarios`, `POST /v1/scenarios` | Read or inject a sandbox failure through the scenario controller. |
+| `POST /v1/recovery` | Run an approved, allowlisted recovery for an open incident. |
+
+Client errors return `4xx` with a JSON `error` field: `400` for invalid input, `401` for a missing token, `403` for a blocked origin or action, `409` for a resolved incident or an action that does not match the active failure, `413` for oversized bodies, and `429` when the rate limit is hit.
+
+The stream sends an `id` with every message. A client that reconnects with `Last-Event-ID` receives the messages it missed from a 500-message buffer. If the gap is larger, the collector sends `reset` and the client reloads the snapshot.
+
+Service health is the worst severity a service reported in the last 60 seconds: `critical` is `down`, `warn` or `error` is `degraded`. An approved recovery restarts that window. Dependencies that never report telemetry, such as PostgreSQL in the Docker demo, appear as `unknown` nodes.
+
+A failure joins an open incident when it shares a trace, or when it comes from the same or a directly dependent service within 120 seconds of the incident's last failure. The incident title follows its most severe event type.
+
+Production builds (`NODE_ENV=production`) refuse to start without `COLLECTOR_TOKEN`. Local development falls back to the public demo token from `.env.example` and logs a warning. `npm run dev:collector` also reads the repository `.env` when it exists.
 
 ## Inference routing
 

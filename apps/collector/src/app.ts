@@ -1,147 +1,214 @@
 import { timingSafeEqual } from "node:crypto";
 import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
-import Fastify, { type FastifyReply } from "fastify";
+import Fastify, { LogController, type FastifyError, type FastifyServerOptions } from "fastify";
 import { z } from "zod";
-import { TelemetryStore } from "./store.js";
+import { recoveryActionSchema, telemetryEventSchema } from "@incidentiq/contracts";
+import { isRecoveryAllowed } from "@incidentiq/telemetry";
+import { DEV_TOKEN } from "./config.js";
+import { EventHub } from "./stream.js";
+import { TelemetryStore, type AddResult } from "./store.js";
 
-const ingestSchema = z.object({
-  id: z.string().min(1).max(128).optional(),
-  timestamp: z.string().datetime(),
-  service: z.string().min(1).max(80),
-  severity: z.enum(["debug", "info", "warn", "error", "critical"]),
-  message: z.string().min(1).max(16_384),
-  traceId: z.string().max(128).optional(),
-  spanId: z.string().max(128).optional(),
-  eventType: z.string().min(1).max(80),
-  metadata: z.record(z.string(), z.unknown()).default({})
-});
+export const SCENARIOS = ["database-outage", "payment-latency", "payment-config", "dependency-failure"] as const;
+
+const MAX_FILE_LINES = 5_000;
+const MAX_REPORTED_REJECTIONS = 100;
+const CONTROLLER_TIMEOUT_MS = 5_000;
+
+const ingestSchema = telemetryEventSchema.extend({ id: telemetryEventSchema.shape.id.optional() });
 const fileSchema = z.object({ content: z.string().max(1_000_000) });
+const eventsQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(500).default(100) });
+const scenarioSchema = z.object({ scenario: z.enum(SCENARIOS) });
+const scenarioStateSchema = z.object({ active: z.string() });
 const recoverySchema = z.object({
-  incidentId: z.string().min(1),
-  type: z.enum(["restore-dependency", "reset-latency", "clear-config-failure", "restore-service"]),
-  target: z.enum(["database", "payments", "inventory", "orders"]),
+  incidentId: z.string().min(1).max(128),
+  type: recoveryActionSchema.shape.type,
+  target: z.string().min(1).max(80),
   approved: z.literal(true)
 });
-const recoveryCompatibility: Record<z.infer<typeof recoverySchema>["type"], string[]> = {
-  "restore-dependency": ["database", "payments", "inventory"],
-  "reset-latency": ["payments"],
-  "clear-config-failure": ["payments", "orders"],
-  "restore-service": ["database", "payments", "inventory", "orders"]
-};
 
 export interface CollectorOptions {
   token?: string;
   allowedOrigins?: string[];
-  scenarioControllerUrl?: string;
+  scenarioControllerUrl?: string | undefined;
   scenarioToken?: string;
   maxEvents?: number;
+  rateLimitPerMinute?: number;
+  logger?: FastifyServerOptions["logger"];
+  now?: () => number;
 }
 
 export async function buildApp(options: CollectorOptions = {}) {
-  const token = options.token ?? process.env.COLLECTOR_TOKEN ?? "incidentiq-local-dev";
-  const allowedOrigins = options.allowedOrigins ?? (process.env.ALLOWED_ORIGINS ?? "http://localhost:5173").split(",");
-  const store = new TelemetryStore(options.maxEvents ?? 2_000);
-  const clients = new Set<FastifyReply>();
-  const app = Fastify({ logger: false, bodyLimit: 1_100_000, requestTimeout: 10_000 });
+  const token = options.token ?? DEV_TOKEN;
+  const allowedOrigins = new Set(options.allowedOrigins ?? ["http://localhost:5173", "http://127.0.0.1:5173"]);
+  const controllerUrl = options.scenarioControllerUrl;
+  const now = options.now ?? Date.now;
+  const store = new TelemetryStore({ maxEvents: options.maxEvents ?? 2_000 });
+  const hub = new EventHub();
+  const app = Fastify({
+    logger: options.logger ?? false,
+    // Every telemetry POST would otherwise log two lines; errors are still logged below.
+    logController: new LogController({ disableRequestLogging: true }),
+    bodyLimit: 1_100_000,
+    requestTimeout: 10_000
+  });
 
   await app.register(cors, {
     origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) callback(null, true);
-      else callback(new Error("Origin not allowed"), false);
+      if (!origin || allowedOrigins.has(origin)) callback(null, true);
+      else callback(Object.assign(new Error("Origin not allowed"), { statusCode: 403 }), false);
     },
-    methods: ["GET", "POST"]
+    methods: ["GET", "POST"],
+    allowedHeaders: ["content-type", "x-incidentiq-token", "last-event-id"],
+    maxAge: 600
   });
-  await app.register(rateLimit, { max: 240, timeWindow: "1 minute" });
+  await app.register(rateLimit, {
+    max: options.rateLimitPerMinute ?? 1_200,
+    timeWindow: "1 minute",
+    allowList: (request) => request.url === "/health"
+  });
 
   app.addHook("onRequest", async (request, reply) => {
-    if (request.url === "/health") return;
+    if (request.url === "/health" || request.method === "OPTIONS") return;
     const supplied = request.headers["x-incidentiq-token"];
-    if (typeof supplied !== "string" || !safeEqual(supplied, token)) return reply.code(401).send({ error: "Unauthorized" });
+    if (typeof supplied !== "string" || !safeEqual(supplied, token)) {
+      return reply.code(401).send({ error: "Unauthorized" });
+    }
   });
+  app.addHook("preClose", async () => hub.close());
 
-  app.get("/health", async () => ({ status: "ok", eventCount: store.events.length, sseClients: clients.size }));
-  app.get("/v1/snapshot", async () => store.snapshot());
-  app.get("/v1/events", async (request) => {
-    const query = z.object({ limit: z.coerce.number().int().min(1).max(500).default(100) }).parse(request.query);
-    return { events: store.events.slice(-query.limit) };
+  const publish = (result: AddResult) => {
+    if (result.duplicate) return;
+    hub.publish("telemetry", result.event);
+    for (const service of result.services) hub.publish("service", service);
+    if (result.incident) hub.publish("incident", result.incident);
+  };
+
+  const callController = async (path: string, init: RequestInit = {}) => {
+    if (!controllerUrl) return { error: 503, message: "Scenario controller is not configured" } as const;
+    try {
+      const response = await fetch(`${controllerUrl}${path}`, {
+        ...init,
+        headers: { "content-type": "application/json", "x-scenario-token": options.scenarioToken ?? "" },
+        signal: AbortSignal.timeout(CONTROLLER_TIMEOUT_MS)
+      });
+      return { response } as const;
+    } catch {
+      return { error: 502, message: "Scenario controller is unreachable" } as const;
+    }
+  };
+
+  app.get("/health", async () => ({
+    status: "ok",
+    eventCount: store.eventCount,
+    sseClients: hub.clientCount
+  }));
+
+  app.get("/v1/snapshot", async () => store.snapshot(now()));
+
+  app.get("/v1/events", async (request, reply) => {
+    const query = eventsQuerySchema.safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ error: "limit must be an integer from 1 to 500" });
+    return { events: store.snapshot(now()).events.slice(-query.data.limit) };
   });
 
   app.post("/v1/telemetry", async (request, reply) => {
     const parsed = ingestSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "Invalid telemetry", issues: parsed.error.issues });
-    const result = store.add(parsed.data);
-    broadcast(clients, "telemetry", result.event);
-    if (result.incident) broadcast(clients, "incident", result.incident);
-    return reply.code(202).send({ id: result.event.id, incidentId: result.incident?.id });
+    const result = store.add(parsed.data, now());
+    publish(result);
+    return reply.code(202).send({ id: result.event.id, duplicate: result.duplicate, incidentId: result.incident?.id });
   });
 
   app.post("/v1/ingest/file", async (request, reply) => {
     const parsed = fileSchema.safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ error: "Invalid file input" });
-    const lines = parsed.data.content.split(/\r?\n/u).filter(Boolean);
-    if (lines.length > 5_000) return reply.code(413).send({ error: "Too many records" });
+    if (!parsed.success) return reply.code(400).send({ error: "Expected {\"content\": \"<NDJSON>\"}" });
+    const lines = parsed.data.content.split(/\r?\n/u).filter((line) => line.trim());
+    if (lines.length > MAX_FILE_LINES) return reply.code(413).send({ error: `At most ${MAX_FILE_LINES} records per upload` });
+
     let accepted = 0;
-    const errors: number[] = [];
+    const rejected: number[] = [];
+    const incidentIds = new Set<string>();
     for (const [index, line] of lines.entries()) {
-      try {
-        const event = ingestSchema.parse(JSON.parse(line) as unknown);
-        const result = store.add(event);
-        broadcast(clients, "telemetry", result.event);
-        accepted += 1;
-      } catch {
-        errors.push(index + 1);
+      const event = ingestSchema.safeParse(parseJson(line));
+      if (!event.success) {
+        rejected.push(index + 1);
+        continue;
       }
+      const result = store.add(event.data, now());
+      publish(result);
+      if (result.incident) incidentIds.add(result.incident.id);
+      accepted += 1;
     }
-    return reply.code(errors.length ? 207 : 202).send({ accepted, rejectedLines: errors });
+    return reply.code(rejected.length ? 207 : 202).send({
+      accepted,
+      rejectedCount: rejected.length,
+      rejectedLines: rejected.slice(0, MAX_REPORTED_REJECTIONS),
+      incidentIds: [...incidentIds]
+    });
   });
 
-  app.get("/v1/stream", async (request, reply) => {
-    reply.hijack();
-    reply.raw.writeHead(200, {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no"
-    });
-    reply.raw.write("event: ready\ndata: {}\n\n");
-    clients.add(reply);
-    const heartbeat = setInterval(() => reply.raw.write(": heartbeat\n\n"), 15_000);
-    request.raw.on("close", () => {
-      clearInterval(heartbeat);
-      clients.delete(reply);
-    });
+  app.get("/v1/stream", (request, reply) => {
+    hub.attach(request, reply);
+  });
+
+  app.get("/v1/scenarios", async (_request, reply) => {
+    const outcome = await callController("/state");
+    if ("error" in outcome) return reply.code(outcome.error).send({ error: outcome.message });
+    const state = scenarioStateSchema.safeParse(await outcome.response.json().catch(() => null));
+    if (!outcome.response.ok || !state.success) return reply.code(502).send({ error: "Scenario controller returned an invalid state" });
+    return { active: state.data.active, available: SCENARIOS };
+  });
+
+  app.post("/v1/scenarios", async (request, reply) => {
+    const parsed = scenarioSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: `scenario must be one of ${SCENARIOS.join(", ")}` });
+    const outcome = await callController("/inject", { method: "POST", body: JSON.stringify(parsed.data) });
+    if ("error" in outcome) return reply.code(outcome.error).send({ error: outcome.message });
+    if (!outcome.response.ok) return reply.code(502).send({ error: "Scenario controller rejected the injection" });
+    hub.publish("scenario", { active: parsed.data.scenario });
+    return reply.code(202).send({ active: parsed.data.scenario });
   });
 
   app.post("/v1/recovery", async (request, reply) => {
     const parsed = recoverySchema.safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ error: "Invalid or unapproved recovery action" });
-    if (!recoveryCompatibility[parsed.data.type].includes(parsed.data.target)) return reply.code(403).send({ error: "Action is not allowlisted for target" });
-    const incident = store.incidents.find((item) => item.id === parsed.data.incidentId);
+    if (!parsed.success) return reply.code(400).send({ error: "Recovery must be approved and name a known action" });
+    const action = parsed.data;
+    if (!isRecoveryAllowed(action)) return reply.code(403).send({ error: "Action is not allowlisted for target" });
+
+    const incident = store.getIncident(action.incidentId);
     if (!incident) return reply.code(404).send({ error: "Incident not found" });
-    const controller = options.scenarioControllerUrl ?? process.env.SCENARIO_CONTROLLER_URL;
-    if (controller) {
-      const response = await fetch(`${controller}/recover`, {
+    if (incident.status === "resolved") return reply.code(409).send({ error: "Incident is already resolved" });
+
+    if (controllerUrl) {
+      const outcome = await callController("/recover", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-scenario-token": options.scenarioToken ?? process.env.SCENARIO_TOKEN ?? "" },
-        body: JSON.stringify({ action: parsed.data.type, target: parsed.data.target }),
-        signal: AbortSignal.timeout(5_000)
+        body: JSON.stringify({ action: action.type, target: action.target })
       });
-      if (!response.ok) return reply.code(502).send({ error: "Sandbox controller rejected recovery" });
+      if ("error" in outcome) return reply.code(outcome.error).send({ error: outcome.message });
+      if (outcome.response.status === 403) {
+        return reply.code(409).send({ error: "Action does not match the active sandbox failure" });
+      }
+      if (!outcome.response.ok) return reply.code(502).send({ error: "Scenario controller rejected recovery" });
     }
-    store.markRecovered(parsed.data.target);
-    const result = { ...parsed.data, result: "succeeded", executedAt: new Date().toISOString() };
-    broadcast(clients, "recovery", result);
+
+    const resolved = store.resolveIncident(action.incidentId, action.target, now());
+    const result = { ...action, result: "succeeded" as const, executedAt: new Date(now()).toISOString() };
+    hub.publish("recovery", result);
+    if (resolved) {
+      hub.publish("incident", resolved.incident);
+      for (const service of resolved.services) hub.publish("service", service);
+    }
     return result;
   });
 
-  app.setErrorHandler((error, _request, reply) => {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    const status = message === "Origin not allowed" ? 403 : 500;
-    reply.code(status).send({ error: status === 500 ? "Internal collector error" : message });
+  app.setErrorHandler((error: FastifyError, request, reply) => {
+    const status = error.statusCode && error.statusCode >= 400 && error.statusCode < 500 ? error.statusCode : 500;
+    if (status === 500) request.log.error(error);
+    return reply.code(status).send({ error: status === 500 ? "Internal collector error" : error.message });
   });
 
-  return { app, store };
+  return { app, store, hub };
 }
 
 function safeEqual(left: string, right: string): boolean {
@@ -150,7 +217,10 @@ function safeEqual(left: string, right: string): boolean {
   return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer);
 }
 
-function broadcast(clients: Set<FastifyReply>, event: string, data: unknown): void {
-  const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const client of clients) client.raw.write(payload);
+function parseJson(line: string): unknown {
+  try {
+    return JSON.parse(line) as unknown;
+  } catch {
+    return undefined;
+  }
 }
