@@ -28,7 +28,12 @@ export function initializeFirebaseServices(): FirebaseServices | null {
   if (!config?.appCheckSiteKey) return null;
 
   if (appCheckDebugEnabled()) {
-    window.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    // Preserve an explicitly supplied local debug token. This lets automated
+    // verification reuse a token registered by the developer without ever
+    // placing it in source control or a production build.
+    if (typeof window.FIREBASE_APPCHECK_DEBUG_TOKEN !== "string") {
+      window.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    }
   }
 
   const app = getApps().length ? getApp() : initializeApp(config);

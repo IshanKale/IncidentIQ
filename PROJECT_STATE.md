@@ -11,6 +11,8 @@
 - Passed lint, typecheck, 24 unit tests, 4 E2E tests, production build, and Compose validation.
 - Started all seven Docker services; verified telemetry, incident grouping, recovery, and post-recovery checkout.
 - Verified production application-shell reload offline.
+- Configured Firebase project `incidentiq-59bfc` locally with reCAPTCHA Enterprise App Check.
+- Verified real Firebase AI Logic requests reached `gemini-3.8-flash`; quota errors fail safely into deterministic analysis.
 
 ## Decisions
 
@@ -21,12 +23,12 @@
 
 ## Blockers
 
-- Firebase project configuration and App Check key are not available.
+- Firebase free-tier daily `generateContent` quota is exhausted; successful cloud output must wait for reset.
 - Chrome 153 reports `LanguageModel.availability()` as `unavailable` on this host.
 - Firebase transitive Firestore/gRPC dependencies have four high advisories without a nonbreaking current-SDK fix.
 
 ## Remaining
 
-- Configure an authorized Firebase project and verify cloud inference, App Check, official fallback, and source metadata.
+- After quota reset, verify successful cloud inference, official fallback, and `IN_CLOUD` source metadata.
 - Verify on-device and offline inference on compatible Gemini Nano 4 hardware.
 - Deploy to Firebase Hosting and add the public URL after authorization.

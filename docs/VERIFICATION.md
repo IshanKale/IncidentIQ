@@ -10,7 +10,7 @@ Verified locally on 2026-11-28. Host: Linux, Node.js 20.19.5, npm 11.11.0, Googl
 | `npm run lint` | Passed |
 | `npm run typecheck` | Passed all five workspaces |
 | `npm test` | Passed: 8 files, 24 tests |
-| `npm run build` | Passed; web bundle 489.38 kB raw / 151.70 kB gzip at this run |
+| `npm run build` | Passed; web bundle 489.94 kB raw / 151.90 kB gzip at this run |
 | `npm run test:e2e` | Passed: 4 tests across desktop Chrome and Pixel 7 viewport |
 | `npm run docker:validate` | Passed |
 | `docker compose up --build -d` | Passed after fixing collector workspace packaging and IPv4 health checks |
@@ -31,21 +31,24 @@ Integrated Docker and browser smoke checks verified:
 
 ## Real Firebase inference
 
-Not verified in this environment. No Firebase project configuration, registered App Check key, or App Check debug token was supplied. Automated tests do not substitute model responses in the production path.
+Partially verified against Firebase project `incidentiq-59bfc` on 2026-11-28. Public web configuration, a reCAPTCHA Enterprise App Check site key, and a registered localhost debug token were supplied through ignored local environment data.
 
-The runtime uses official Firebase AI Logic APIs and records only `response.inferenceSource`. Successful build proves SDK API and TypeScript compatibility. It does not prove project authorization, quota, or model execution.
+- App Check initialized without an App Check rejection.
+- The official Firebase AI Logic SDK sent real requests to `firebasevertexai.googleapis.com` for `gemini-3.8-flash`.
+- The service returned HTTP 429 `RESOURCE_EXHAUSTED`: the free-tier daily limit of 20 `generateContent` requests had been consumed.
+- The UI handled quota exhaustion without crashing and recorded deterministic fallback metrics.
+- A successful `IN_CLOUD` response and automatic hybrid fallback remain unverified until quota resets.
+
+Automated tests do not substitute model responses in the production path. No debug token or private credential is stored in the repository.
 
 ## Manual cloud verification
 
 1. Use Node.js 24.12+ for the current Firebase 13.4 toolchain.
-2. Create a Firebase web app and enable AI Logic with the Gemini Developer API.
-3. Register the web app for App Check with reCAPTCHA Enterprise.
-4. Copy `.env.example` to `apps/web/.env.local` and enter public Firebase values.
-5. For localhost only, set `VITE_FIREBASE_APPCHECK_DEBUG=true`.
-6. Open the app, copy the debug token from DevTools, and register it in Firebase App Check.
-7. Enable cloud consent, select Cloud mode, and investigate a hosted scenario.
-8. Confirm a successful result reports `IN_CLOUD`, model `gemini-3.8-flash`, and a nonzero redaction count when synthetic secrets are present.
-9. Confirm App Check metrics show the request. Remove the debug token after testing.
+2. Wait for the Firebase free-tier daily quota to reset, or explicitly choose an authorized billing plan.
+3. Start the app with the ignored local Firebase configuration.
+4. Enable cloud consent, select Cloud mode, and investigate the Payment latency hosted scenario.
+5. Confirm a successful result reports `IN_CLOUD`, model `gemini-3.8-flash`, and a nonzero redaction count.
+6. Confirm App Check metrics show the request. Remove the localhost debug token after testing.
 
 ## On-device and offline verification
 
@@ -84,3 +87,4 @@ Limitations:
 - Current Firebase transitive audit advisories need an upstream compatible release; the app does not import Firestore.
 - Recovery marks the affected demo incident resolved after controller success; full sustained-health verification needs a follow-up telemetry window.
 - Browser-level offline application-shell reload passed. Offline Nano inference remains blocked by local model availability.
+- Cloud authorization reached Firebase AI Logic, but successful model output is blocked until daily quota resets.
