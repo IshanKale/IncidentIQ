@@ -15,18 +15,19 @@ Outages combine two bad conditions: incomplete evidence and unreliable dependenc
 - Receives or replays structured multi-service telemetry.
 - Detects anomalies and groups incidents deterministically.
 - Redacts secrets locally with stable correlation placeholders.
-- Runs a five-stage, evidence-backed investigation.
+- Preserves five evidence-backed agent responsibilities in at most two model calls.
 - Routes through on-device, hybrid, or explicit cloud inference.
 - Shows the actual SDK-reported inference source.
 - Requires approval for allowlisted sandbox recovery.
 - Verifies recovery and exports Markdown or JSON postmortems.
-- Stores bounded history locally and keeps core workflows available offline.
+- Hydrates bounded local history and queues consent-aware cloud enhancement.
+- Provides an explicit Outage Survival Mode.
 
 ## How it was built
 
 The TypeScript npm-workspace monorepo contains a Vite React PWA, Fastify telemetry collector, shared Zod contracts, privacy and telemetry packages, and Docker Compose e-commerce services backed by PostgreSQL. Firebase AI Logic runs only in the browser. IndexedDB is the local source of truth.
 
-Firebase integration uses `getAI`, `GoogleAIBackend`, and `getGenerativeModel` from `firebase/ai`. Hybrid uses `InferenceMode.PREFER_ON_DEVICE`; private uses `ONLY_ON_DEVICE`; cloud uses `ONLY_IN_CLOUD`. The cloud override is `gemini-3.8-flash`. The application calls `initializeDeviceModel()` from an explicit user interaction and records `response.inferenceSource`.
+Firebase integration uses `getAI`, `GoogleAIBackend`, and `getGenerativeModel` from `firebase/ai`. Hybrid uses `InferenceMode.PREFER_ON_DEVICE`; private uses `ONLY_ON_DEVICE`; cloud uses `ONLY_IN_CLOUD`. The cloud override is `gemini-3.5-flash-lite`. The application calls `initializeDeviceModel()` from an explicit user interaction and records `response.inferenceSource`.
 
 Firebase App Check initializes before AI Logic. Production uses reCAPTCHA Enterprise; localhost supports Firebase's registered debug-token workflow.
 
@@ -40,7 +41,7 @@ Firebase App Check initializes before AI Logic. Production uses reCAPTCHA Enterp
 
 ## Accomplishments
 
-- Genuine Firebase hybrid inference with official automatic fallback.
+- Verified Firebase cloud inference and official automatic fallback with SDK-reported `IN_CLOUD`.
 - Local deterministic privacy firewall and consent gate.
 - Real service failures, correlated telemetry, and constrained recovery.
 - Evidence validation and verification stage.
@@ -59,13 +60,13 @@ Hybrid inference works best when routing is a product policy, not a connectivity
 
 ## Technologies
 
-TypeScript, React, Vite, Firebase AI Logic, Gemini Nano 4, Gemini 3.8 Flash, Firebase App Check, IndexedDB, Service Worker, Fastify, Zod, SSE, PostgreSQL, Docker Compose, Vitest, Playwright, GitHub Actions.
+TypeScript, React, Vite, Firebase AI Logic, Gemini Nano 4, Gemini 3.5 Flash-Lite, Firebase App Check, IndexedDB, Service Worker, Fastify, Zod, SSE, PostgreSQL, Docker Compose, Vitest, Playwright, GitHub Actions.
 
 ## Compliance checklist
 
 - [x] Web/Chrome application
 - [x] Firebase AI Logic SDK runtime integration
-- [x] Gemini Nano 4 through official Chrome on-device path
+- [x] Gemini Nano 4 configured through official Chrome on-device path
 - [x] Supported cloud Gemini model through Firebase AI Logic
 - [x] Firebase App Check integration
 - [x] Official automatic cloud fallback

@@ -1,37 +1,35 @@
 # IncidentIQ demo script — under three minutes
 
-Use Chrome Desktop 139+ with Gemini Nano 4 prepared. Configure Firebase and complete the verification checklist first.
+Preflight Firebase and App Check. Use a compatible Chrome device only if `ON_DEVICE` was observed. Otherwise show the documented hardware blocker and never imply offline AI succeeded.
 
-## 0:00–0:20 — Problem and healthy baseline
+## 0:00–0:20 — Healthy baseline
 
-Open Overview. State: “When infrastructure fails, cloud-only intelligence can fail with it.” Point out healthy services, connected telemetry source, network state, privacy status, and model readiness.
+Open Overview. State: “When infrastructure fails, cloud-only intelligence can fail with it.” Show service health, labeled telemetry source, privacy state, and actual model readiness.
 
-## 0:20–0:50 — Inject a real failure
+## 0:20–0:45 — Real failure
 
-Inject the database outage with the `curl` command in the README. The traffic service keeps checkouts flowing, so failures appear within a second. Open Live Logs. Show correlated IDs and actual database connection errors flowing through gateway, orders, and payments. Open the service map and show downstream degradation.
+Inject the payment configuration scenario with the `curl` command in the README. The traffic service keeps checkouts flowing, so failures appear within a second. Open Live Logs. Show correlated errors, stable IDs, and the synthetic API key and email. Open Service Map to show configured downstream impact.
 
-## 0:50–1:20 — Local-first investigation
+## 0:45–1:15 — Privacy-first investigation
 
-Open the incident and start investigation. Show the log-analysis stage and its evidence links. Point out `ON_DEVICE` only if SDK metadata reports it. Open one evidence link to the exact telemetry event.
+Open the incident. Show sanitized preview and stable redaction placeholders. Start Hybrid investigation. Explain that duplicate logs are clustered and five agent responsibilities use at most two requests. Open an evidence link to its real telemetry event.
 
-## 1:20–1:45 — Privacy and cloud correlation
+## 1:15–1:40 — Real cloud fallback
 
-Open sanitized preview. Show synthetic bearer token and database credential replaced by stable placeholders. With cloud consent enabled, continue root-cause analysis. Point out `IN_CLOUD` only when reported by Firebase AI Logic. Show database as a ranked, evidence-backed hypothesis rather than a scripted answer.
+Use a fresh Chrome profile without a ready local model. Enable consent and run Hybrid. Show Firebase SDK-reported `IN_CLOUD`, measured request latency, and distinct failures if any. Never infer source from network state.
 
-## 1:45–2:10 — Offline resilience
+## 1:40–2:05 — Outage survival
 
-Switch to Private mode after local model readiness is confirmed. Disconnect network, reload, and show cached application shell plus incident history. Run preliminary investigation. State only the capability observed during verification.
+Enable Outage Survival Mode. Disconnect the network and reload. Show cached shell, hydrated incident history, deterministic findings, reports, and queued enhancement. If a prepared device reports `ON_DEVICE`, run local AI and show that metadata. Otherwise show readiness `unavailable` and state the exact blocker.
 
-Reconnect. On a browser without a ready local model, run Hybrid mode and show Firebase's automatic cloud fallback through the reported `IN_CLOUD` source.
+## 2:05–2:35 — Approved recovery
 
-## 2:10–2:35 — Human-approved recovery
+Reconnect. Review the predefined recovery action and approve it. Show that no model-generated command executes. Show the collector's three consecutive post-action checkout checks and resolved status.
 
-Open Recovery. Review the allowlisted “restore simulated dependency” action. Approve it. Show the recorded approval, execution result, and post-action service health. No model-generated command executes.
+## 2:35–2:55 — Evidence and report
 
-## 2:35–2:55 — Verified postmortem
-
-Open Reports. Show the resolution timeline, evidence, recovery audit, verification result, and local/cloud inference breakdown. Export Markdown.
+Open Reports. Show root cause, evidence IDs, verification result, recovery audit, and actual local/cloud latency breakdown. Export Markdown.
 
 ## 2:55–3:00 — Close
 
-“IncidentIQ keeps incident intelligence private, evidence-backed, and available when the network is not.”
+“IncidentIQ keeps incident intelligence private, evidence-backed, and resilient when infrastructure fails.”

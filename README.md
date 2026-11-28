@@ -18,16 +18,17 @@ Cloud-only incident assistants can become unavailable during network failures. R
 
 - Genuine Firebase AI Logic hybrid inference in the Web runtime.
 - Gemini Nano 4 through Chrome's official on-device Prompt API path.
-- Stable `gemini-3.8-flash` cloud fallback through Firebase AI Logic.
+- Stable `gemini-3.5-flash-lite` cloud fallback through Firebase AI Logic.
 - Hybrid, strict local-only, and explicit cloud modes.
 - SDK-reported `ON_DEVICE` or `IN_CLOUD` source metadata.
-- Five-stage bounded investigation with evidence validation.
+- Five logical investigation stages in at most two bounded model calls.
 - Deterministic secret redaction with stable placeholders.
 - Real-time collector, SSE, service health, and incident grouping.
 - Hosted synthetic replay and connected Docker demo modes.
 - PostgreSQL-backed e-commerce failure scenarios.
 - Human-approved allowlisted recovery actions.
-- IndexedDB retention and an offline application shell.
+- IndexedDB hydration, bounded consent-aware queue, and offline application shell.
+- Outage Survival Mode that forces local-only policy and queues optional cloud enhancement.
 - Markdown and JSON incident report export.
 
 ## Architecture
@@ -41,7 +42,7 @@ flowchart LR
   P --> A[Five-stage investigation]
   A -->|PREFER_ON_DEVICE| N[Gemini Nano 4]
   A -->|sanitized + consent| F[Firebase AI Logic]
-  F --> G[Gemini 3.8 Flash]
+  F --> G[Gemini 3.5 Flash-Lite]
   A --> I[(IndexedDB)]
   I --> U[React PWA]
 ```
@@ -95,6 +96,8 @@ Firebase AI Logic initializes with `GoogleAIBackend`. Product modes map directly
 | Cloud | `ONLY_IN_CLOUD` |
 
 Private mode never creates an application cloud fallback path. When local inference is unavailable, deterministic analysis continues with a visible error.
+
+The pipeline clusters duplicate logs and budgets prompt context before inference. It uses one request for local-first log analysis and one request for root-cause, debugging, recovery, and verification. Quota exhaustion opens a model-specific cooldown circuit instead of repeatedly sending doomed requests.
 
 ## Initialize Gemini Nano 4
 
@@ -160,6 +163,8 @@ npm run lint
 npm run typecheck
 npm run test
 npm run test:demo
+npm run test:benchmark
+npx playwright install chromium
 npm run test:e2e
 npm run build
 npm run docker:validate
@@ -225,6 +230,7 @@ docs                 Architecture, demo, verification, Devpost copy
 
 - Firebase credentials and App Check registration are project-specific.
 - On-device inference depends on Chrome, flags, model availability, storage, and compatible hardware.
+- This development host cannot verify Nano: Chrome reports `unavailable`, and only 5.6 GB storage was free versus Chrome's documented 22 GB requirement.
 - Hosted replay is synthetic and always labeled; connected mode is required for real service failure injection.
 - Firestore sync and Remote Config are intentionally outside P0.
 - Recovery is limited to the demonstration sandbox. Production remediation remains manual.

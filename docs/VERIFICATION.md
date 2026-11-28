@@ -1,33 +1,33 @@
 # Verification record
 
-Verified locally on 2026-11-28. Host: Linux, Node.js 20.19.5, npm 11.11.0, Google Chrome 153, Docker 29.8.0.
+Verified locally on 2026-11-29. Host: Linux, Node.js 20.19.5, npm 11.11.0, Google Chrome 153.0.8010.36, Docker 29.8.0.
 
 ## Automated results
 
 | Command | Result |
 |---|---|
-| `npm install` | Completed; lockfile generated |
+| `npm install` | Completed; lockfile present |
 | `npm run lint` | Passed |
-| `npm run typecheck` | Passed all five workspaces |
-| `npm test` | Passed: 8 files, 24 tests |
-| `npm run build` | Passed; web bundle 490.14 kB raw / 151.96 kB gzip at this run |
-| `npm run test:e2e` | Passed: 4 tests across desktop Chrome and Pixel 7 viewport |
+| `npm run typecheck` | Passed all workspaces |
+| `npm test` | Passed: 14 files, 40 tests |
+| `npm run test:benchmark` | Passed: 1 file, 2 known-scenario benchmark tests |
+| `npm run build` | Passed; largest chunk 260.79 kB raw / 82.91 kB gzip |
+| `npm run test:e2e` | Passed: 8 local tests; hosted run passed all 10 desktop/mobile tests |
 | `npm run docker:validate` | Passed |
-| `docker compose up --build -d` | Passed after fixing collector workspace packaging and IPv4 health checks |
-| `npm audit --omit=dev` | 4 high advisories in Firebase's bundled Firestore/grpc dependency chain; npm offers no nonbreaking current-SDK fix |
+| `docker compose up --build -d` | Passed; all seven services healthy |
+| `npm audit --omit=dev` | 4 high, 0 critical; Firebase Firestore/grpc transitive chain |
 
-Unit coverage includes normalization, stable secret redaction, customer identifiers, malformed-private-key fail-closed behavior, incident grouping, severity, hybrid/private/cloud routing, cloud consent, evidence validation, structured-output fallback, recovery allowlist, retention, offline queue retry bounds, collector authentication, ingestion, and recovery approval.
+Coverage includes normalization, privacy redaction, incident grouping, routing policy, cloud consent, evidence validation, malformed output, prompt budgets, duplicate clustering, quota cooldown, concurrency isolation, persistence hydration, queue retry bounds, collector ingestion, recovery authorization, and sustained verification.
 
-E2E coverage verifies startup, source labeling, navigation, logs, settings, cloud consent visibility, desktop layout, and mobile navigation. System Chrome is selected through Playwright's `chrome` channel; CI may instead install Playwright Chromium and remove that override.
+The benchmark evaluates expected originating services for known synthetic scenarios. Expected answers exist only in test fixtures and never enter model prompts.
 
-Integrated Docker and browser smoke checks verified:
+## Integrated Docker verification
 
-- All seven Compose services reached healthy state.
-- A normal gateway checkout produced correlated payment, inventory, order, and gateway telemetry.
-- Database-outage injection returned HTTP 503 and grouped six events into one critical four-service incident.
-- Browser connected mode authenticated, loaded the bounded snapshot, showed exact connected-source labels, and ran five deterministic investigation stages.
-- An approved allowlisted recovery reset the scenario, and the next checkout succeeded.
-- The production service worker controlled the page and reloaded the application shell offline.
+- Injected `payment-config`; gateway checkout returned HTTP 503 and collector created a payments incident.
+- Submitted an approved, allowlisted `clear-config-failure` action.
+- Collector ran three consecutive real gateway checkout probes.
+- Recovery returned `passedChecks: 3`, `requiredChecks: 3`, then persisted incident status `resolved`.
+- The scenario controller never exposes its known injected cause to an investigation prompt.
 
 ## Docker smoke test
 
@@ -37,63 +37,59 @@ Run on 2026-11-28 on macOS with Docker 28.5.1 and Node.js 26.13.1, against a fre
 
 ## Real Firebase inference
 
-Partially verified against Firebase project `incidentiq-59bfc` on 2026-11-28. Public web configuration, a reCAPTCHA Enterprise App Check site key, and a registered localhost debug token were supplied through ignored local environment data.
+Verified against Firebase project `incidentiq-59bfc` on 2026-11-29. Public Firebase configuration, the reCAPTCHA Enterprise site key, and a registered localhost App Check debug token were supplied only through ignored local environment data.
 
-- App Check initialized without an App Check rejection.
-- The official Firebase AI Logic SDK sent real requests to `firebasevertexai.googleapis.com` for `gemini-3.8-flash`.
-- Firebase Hosting deployed successfully at `https://incidentiq-59bfc.web.app`.
-- The production domain uses a score-based reCAPTCHA Enterprise key owned by `incidentiq-59bfc`; hosted App Check token exchange passed.
-- The deployed service worker reloaded the application offline with navigation intact.
-- The service returned HTTP 429 `RESOURCE_EXHAUSTED`: the free-tier daily limit of 20 `generateContent` requests had been consumed.
-- The UI handled quota exhaustion without crashing and recorded deterministic fallback metrics.
-- A successful `IN_CLOUD` response and automatic hybrid fallback remain unverified until quota resets.
+Explicit Cloud mode:
 
-Automated tests do not substitute model responses in the production path. No debug token or private credential is stored in the repository.
+- Two real Firebase AI Logic calls returned HTTP 200.
+- `Log-Analysis`: `gemini-3.5-flash-lite`, success, 4,249 ms.
+- `Root-Cause` batch: `gemini-3.5-flash-lite`, success, 3,353 ms.
+- All five logical stage outputs reported SDK metadata `IN_CLOUD`.
+- Official response-schema configuration produced valid parsed structured output.
 
-## Manual cloud verification
+Automatic Hybrid fallback:
 
-1. Use Node.js 24.12+ for the current Firebase 13.4 toolchain.
-2. Wait for the Firebase free-tier daily quota to reset, or explicitly choose an authorized billing plan.
-3. Start the app with the ignored local Firebase configuration.
-4. Enable cloud consent, select Cloud mode, and investigate the Payment latency hosted scenario.
-5. Confirm a successful result reports `IN_CLOUD`, model `gemini-3.8-flash`, and a nonzero redaction count.
-6. Confirm App Check metrics show the request. Remove the localhost debug token after testing.
+- Tested in a fresh Chrome context where `LanguageModel.availability()` returned `unavailable`.
+- Hybrid used `InferenceMode.PREFER_ON_DEVICE` with consent.
+- Two real calls succeeded in 4,047 ms and 3,760 ms.
+- Firebase SDK metadata reported `IN_CLOUD` for every logical stage.
+- No application connectivity guess was used to label the source.
+
+App Check initialized without rejection. Production token exchange previously passed on `incidentiq-59bfc.web.app`. No debug token or private credential is stored in the repository.
+
+After the 2026-11-29 deployment, a production Cloud-mode investigation again succeeded: log analysis took 5,094 ms and the four-stage root-cause batch took 4,392 ms. The hosted UI displayed `IN CLOUD` on all five stages. Fresh production screenshots were captured from these observed results. Hosted first-time-judge, route, mobile, and persistence E2E checks passed `10/10`.
 
 ## On-device and offline verification
 
-Chrome 153 exposes `LanguageModel`, but `LanguageModel.availability()` returned `unavailable` on this host. Actual Nano inference and offline AI therefore remain unverified. Offline application-shell reload was verified separately.
+`ON_DEVICE` and offline Nano inference remain externally blocked on this host. Chrome exposes `LanguageModel`, but `LanguageModel.availability()` returns `unavailable`. The machine has 14 GiB RAM, 16 CPU cores, and an RTX 3050 Mobile GPU, but only 5.6 GB disk was free. Chrome documents at least 22 GB free storage for the initial Gemini Nano download.
 
-1. Use Chrome Desktop 139+ on compatible hardware with sufficient storage.
-2. Enable `chrome://flags/#prompt-api-for-gemini-nano-multimodal-input` and restart Chrome.
-3. In Settings, select Private mode and click **Initialize local model**. This user action is required.
-4. Wait until readiness reports complete. Verify `await LanguageModel.availability()` returns `available` in DevTools.
-5. Run an investigation and confirm Firebase returns `ON_DEVICE`.
-6. In DevTools Network, enable Offline. Reload the previously loaded app.
-7. Verify the shell and local incident history load. Run another private investigation and confirm `ON_DEVICE`.
-8. Confirm no Firebase cloud request occurs and deterministic analysis remains available if the model fails.
-9. Reconnect, select Hybrid with consent, test on a browser without a ready local model, and confirm automatic fallback reports `IN_CLOUD`.
+The production application shell and IndexedDB state were verified across reloads. This is not claimed as offline AI proof.
 
-Do not claim offline AI success unless steps 5–8 are observed on the target device.
+Manual compatible-device procedure:
 
-## Security review
+1. Use Chrome Desktop 139+ with at least 22 GB free storage and supported hardware.
+2. Enable `chrome://flags/#prompt-api-for-gemini-nano-multimodal-input`, then restart Chrome.
+3. Select Private mode and click **Initialize local model** from Settings.
+4. Wait until `LanguageModel.availability()` returns `available`.
+5. Run an investigation and confirm Firebase SDK metadata reports `ON_DEVICE`.
+6. Disconnect networking, reload the previously loaded app, and run another Private investigation.
+7. Confirm `ON_DEVICE`, no Firebase cloud request, and retained local incident state.
+8. Reconnect and verify queued enhancement resumes only with current consent.
 
-Confirmed:
+Do not claim offline AI success until steps 5–7 are observed on compatible hardware.
 
-- Hybrid prompts are sanitized before either local execution or possible cloud fallback.
-- Private mode maps to `ONLY_ON_DEVICE` and cannot silently use cloud.
-- Cloud mode fails without explicit consent.
-- Stable deterministic placeholders preserve correlation.
-- Residual private-key, connection-string, bearer-token, and JWT patterns fail closed.
-- Collector ingestion requires a timing-safe token check, strict origin policy, bounded bodies, rate limiting, and capped buffers.
-- Recovery requires `approved: true`, an allowlisted action-target pair, and an existing incident.
-- AI prompts label telemetry untrusted and evidence references are validated before display.
-- Mobile UI keeps telemetry source visible.
+## Security and dependency review
 
-Limitations:
+- Hybrid prompts are sanitized before any route that may reach cloud.
+- Private and Outage Survival modes map to local-only policy and never silently fall back.
+- Cloud mode fails closed without explicit consent.
+- Quota exhaustion opens a bounded model cooldown and prevents repeated requests.
+- Telemetry remains untrusted prompt data; model output cannot execute commands.
+- Collector authentication uses timing-safe comparison, strict origins, rate limits, body limits, and bounded buffers.
+- Recovery requires `approved: true`, an allowlisted action-target pair, an existing incident, and sustained health checks.
+- Four high audit findings originate in Firebase's bundled Firestore/`@grpc/grpc-js` dependency chain. The app does not import Firestore. `firebase` is current; npm's suggested remediation would install an incompatible older Firebase version without the required hybrid SDK. No unsafe downgrade was applied.
 
-- Secret detection reduces risk but cannot guarantee detection of every proprietary credential format.
-- Firebase 13.4 declares Node.js 24.12+; this host used Node 20.19.5 and emitted engine warnings.
-- Current Firebase transitive audit advisories need an upstream compatible release; the app does not import Firestore.
-- Recovery marks the affected demo incident resolved after controller success; full sustained-health verification needs a follow-up telemetry window.
-- Browser-level offline application-shell reload passed. Offline Nano inference remains blocked by local model availability.
-- Cloud authorization reached Firebase AI Logic, but successful model output is blocked until daily quota resets.
+## Remaining external verification
+
+- Run the compatible-device Nano procedure and record `ON_DEVICE` plus offline results.
+- Recheck production App Check and hosted E2E after future deployments.

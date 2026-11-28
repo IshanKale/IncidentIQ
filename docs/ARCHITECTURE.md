@@ -14,7 +14,7 @@ flowchart LR
   P --> A
   A -->|PREFER_ON_DEVICE / ONLY_ON_DEVICE| N4[Chrome Gemini Nano 4]
   A -->|sanitized + consent| F[Firebase AI Logic]
-  F --> G[Gemini 3.8 Flash]
+  F --> G[Gemini 3.5 Flash-Lite]
   I --> DB[(IndexedDB)]
   A --> DB
   DB --> UI[React dashboard]
@@ -26,7 +26,7 @@ flowchart LR
 2. Normalization assigns stable event IDs and bounded metadata.
 3. Deterministic rules update service health and group temporally related failures.
 4. The privacy firewall creates stable placeholders before any cloud request.
-5. The investigation state machine runs at most one pass through five named stages.
+5. The investigation state machine preserves five named responsibilities in at most two model calls.
 6. Each model response records the SDK-provided `inferenceSource`.
 7. Evidence references are checked against the incident before display.
 8. Incidents, settings, sanitized telemetry, results, queues, and metrics persist in IndexedDB with bounded retention.
@@ -70,7 +70,9 @@ Production builds (`NODE_ENV=production`) refuse to start without `COLLECTOR_TOK
 | Private | `ONLY_ON_DEVICE` | Never | Deterministic analysis continues |
 | Cloud | `ONLY_IN_CLOUD` | Sanitized input with consent | Clear bounded error |
 
-The browser invokes `initializeDeviceModel()` only from a user action. Chrome owns Gemini Nano 4 download and availability. Firebase AI Logic uses `GoogleAIBackend`; cloud inference uses stable `gemini-3.8-flash`. The system trusts only `response.inferenceSource`, never connectivity guesses.
+The browser invokes `initializeDeviceModel()` only from a user action. Chrome owns Gemini Nano 4 download and availability. Firebase AI Logic uses `GoogleAIBackend`; cloud inference uses stable `gemini-3.5-flash-lite`. The system trusts only `response.inferenceSource`, never connectivity guesses.
+
+Duplicate telemetry is clustered before prompt construction. Local prompts are capped near 3,000 estimated tokens; cloud prompts near 8,000. The first call handles log analysis. The second handles root cause, debugging, recovery, and verification. A quota circuit honors retry hints, caps cooldown at 24 hours, and prevents repeated requests.
 
 ## Investigation agents
 
@@ -82,7 +84,7 @@ The application agents are bounded pipeline stages, not autonomous recursive act
 4. Recovery creates safe checks and structured recovery proposals.
 5. Verification challenges evidence references and contradictions.
 
-Structured output is parsed and validated. Invalid output degrades to deterministic conclusions and cannot crash the UI. Telemetry is quoted as untrusted data inside prompts. Log instructions cannot change system policy or authorize actions.
+Cloud and device constraints request structured output through official SDK configuration. Output is parsed and validated. Invalid output is recorded as an inference failure, then degrades to deterministic conclusions without crashing. Telemetry is quoted as untrusted data inside prompts. Log instructions cannot change system policy or authorize actions.
 
 ## Privacy firewall
 
@@ -94,11 +96,11 @@ Downloads go through the same firewall. **Download sanitized** on the logs page 
 
 ## Offline behavior
 
-The service worker precaches the application shell and static build assets. IndexedDB supports incident history, replay, deterministic investigation, exports, and pending cloud stages while offline. On-device inference additionally needs Chrome Desktop 139+, flags, downloaded model, compatible hardware, and prior user initialization. Cloud work resumes only after connectivity and consent checks.
+The service worker precaches the application shell and static build assets. IndexedDB stores incidents, telemetry, investigation results, metrics, settings, and a bounded pending queue. Outage Survival Mode forces local-only routing. Pending cloud work resumes only after connectivity and consent checks. On-device inference additionally needs Chrome Desktop 139+, flags, downloaded model, compatible hardware, and prior user initialization.
 
 ## Recovery authorization
 
-Model output cannot become a command. The browser displays structured recommendations. Only known scenario action types may reach the collector. The incident page names the sandbox target before the user approves, and the user must approve each action. The audit record stores proposal, reason, approval time, result, and health verification. Production targets remain manual guidance.
+Model output cannot become a command. The browser displays structured recommendations. Only known scenario action types may reach the collector. The incident page names the sandbox target before approval. The collector requires three consecutive post-action checkout checks before resolving an incident. The audit record stores proposal, reason, approval time, result, and health verification. Production targets remain manual guidance.
 
 ## Cross-platform extension
 
