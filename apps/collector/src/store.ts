@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { Incident, Service, TelemetryEvent } from "@incidentiq/contracts";
+import type { CollectorSnapshot, Incident, Service, Severity, TelemetryEvent } from "@incidentiq/contracts";
 
-const DEFAULT_DEPENDENCIES: Record<string, string[]> = {
+/** Topology used when an event does not declare `metadata.dependencies`. */
+export const DEFAULT_DEPENDENCIES: Readonly<Record<string, readonly string[]>> = {
   gateway: ["orders"],
   orders: ["payments", "inventory", "database"],
   payments: ["database"],
@@ -9,99 +10,281 @@ const DEFAULT_DEPENDENCIES: Record<string, string[]> = {
   database: []
 };
 
+/** Health reflects the worst severity a service reported in this window. */
+export const HEALTH_WINDOW_MS = 60_000;
+/** A failure joins an open incident when it arrives within this gap of the incident's last failure. */
+export const GROUPING_GAP_MS = 120_000;
+
+const MAX_INCIDENT_EVENTS = 500;
+const MAX_INCIDENT_EVIDENCE = 50;
+const MAX_TRACE_INDEX = 10_000;
+const MAX_RECENT_PER_SERVICE = 200;
+const SEVERITY_RANK: Record<Severity, number> = { debug: 0, info: 1, warn: 2, error: 3, critical: 4 };
+
+export type TelemetryInput = Omit<TelemetryEvent, "id" | "traceId" | "spanId"> & {
+  id?: string | undefined;
+  traceId?: string | undefined;
+  spanId?: string | undefined;
+};
+
+export interface AddResult {
+  event: TelemetryEvent;
+  duplicate: boolean;
+  incident?: Incident;
+  /** The reporting service plus any dependency nodes this event introduced. */
+  services: Service[];
+}
+
+export interface StoreOptions {
+  maxEvents?: number;
+  maxIncidents?: number;
+}
+
+interface ServiceState {
+  id: string;
+  dependencies: string[];
+  lastSeen: string;
+  /** False for dependencies that other services reference but that never reported telemetry. */
+  observed: boolean;
+  recent: { at: number; rank: number }[];
+  recoveredAt: number;
+}
+
+interface IncidentState {
+  incident: Incident;
+  lastFailureAt: number;
+  titleRank: number;
+}
+
 export class TelemetryStore {
-  readonly events: TelemetryEvent[] = [];
-  readonly incidents: Incident[] = [];
-  readonly services = new Map<string, Service>();
-  private readonly eventIds = new Set<string>();
+  private readonly events: TelemetryEvent[] = [];
+  private readonly eventsById = new Map<string, TelemetryEvent>();
+  private readonly services = new Map<string, ServiceState>();
+  private readonly incidents: IncidentState[] = [];
+  private readonly traceToIncident = new Map<string, string>();
+  private readonly maxEvents: number;
+  private readonly maxIncidents: number;
 
-  constructor(private readonly maxEvents = 2_000, private readonly maxIncidents = 100) {}
+  constructor(options: StoreOptions = {}) {
+    this.maxEvents = options.maxEvents ?? 2_000;
+    this.maxIncidents = options.maxIncidents ?? 100;
+  }
 
-  add(input: Omit<TelemetryEvent, "id" | "traceId" | "spanId"> & { id?: string | undefined; traceId?: string | undefined; spanId?: string | undefined }): { event: TelemetryEvent; incident?: Incident } {
+  get eventCount(): number {
+    return this.events.length;
+  }
+
+  add(input: TelemetryInput, now = Date.now()): AddResult {
     const id = input.id || stableEventId(input);
-    if (this.eventIds.has(id)) {
-      const existing = this.events.find((event) => event.id === id);
-      if (!existing) throw new Error("Event index is inconsistent");
-      return { event: existing };
-    }
+    const existing = this.eventsById.get(id);
+    if (existing) return { event: existing, duplicate: true, services: [] };
 
-    const { id: _inputId, traceId, spanId, ...required } = input;
+    const { id: _ignored, traceId, spanId, ...required } = input;
     const event: TelemetryEvent = {
       ...required,
       id,
-      ...(traceId === undefined ? {} : { traceId }),
-      ...(spanId === undefined ? {} : { spanId })
+      service: required.service.trim().toLowerCase(),
+      ...(traceId ? { traceId } : {}),
+      ...(spanId ? { spanId } : {})
     };
+    this.appendEvent(event);
+
+    const services = this.recordServiceEvent(event, now);
+    const incident = isAnomaly(event) ? this.groupIncident(event) : undefined;
+    return incident ? { event, duplicate: false, incident, services } : { event, duplicate: false, services };
+  }
+
+  snapshot(now = Date.now()): CollectorSnapshot {
+    return {
+      events: [...this.events],
+      services: [...this.services.values()].map((state) => toService(state, now)),
+      incidents: this.incidents.map(({ incident }) => structuredClone(incident))
+    };
+  }
+
+  getIncident(id: string): Incident | undefined {
+    const state = this.incidents.find(({ incident }) => incident.id === id);
+    return state ? structuredClone(state.incident) : undefined;
+  }
+
+  /**
+   * Resolves one incident after an approved recovery. Health windows for the
+   * recovered target and every affected service restart, so old failures do not
+   * keep a recovered service marked degraded.
+   */
+  resolveIncident(incidentId: string, target: string, now = Date.now()): { incident: Incident; services: Service[] } | undefined {
+    const state = this.incidents.find(({ incident }) => incident.id === incidentId);
+    if (!state) return undefined;
+    state.incident.status = "resolved";
+    state.incident.resolvedAt = new Date(now).toISOString();
+
+    const touched = new Set([target, ...state.incident.affectedServices]);
+    const services: Service[] = [];
+    for (const name of touched) {
+      const service = this.services.get(name);
+      if (!service) continue;
+      service.recoveredAt = now;
+      services.push(toService(service, now));
+    }
+    return { incident: structuredClone(state.incident), services };
+  }
+
+  private appendEvent(event: TelemetryEvent): void {
     this.events.push(event);
-    this.eventIds.add(id);
+    this.eventsById.set(event.id, event);
     while (this.events.length > this.maxEvents) {
       const removed = this.events.shift();
-      if (removed) this.eventIds.delete(removed.id);
+      if (removed) this.eventsById.delete(removed.id);
     }
-
-    const health = event.severity === "critical" ? "down" : event.severity === "error" || event.severity === "warn" ? "degraded" : "healthy";
-    this.services.set(event.service, {
-      id: event.service,
-      name: event.service,
-      health,
-      dependencies: dependencyList(event),
-      lastSeen: event.timestamp
-    });
-
-    const incident = isAnomaly(event) ? this.groupIncident(event) : undefined;
-    return incident ? { event, incident } : { event };
   }
 
-  snapshot() {
-    return { events: [...this.events], services: [...this.services.values()], incidents: [...this.incidents] };
+  private recordServiceEvent(event: TelemetryEvent, now: number): Service[] {
+    const state = this.ensureService(event.service, event.timestamp);
+    state.observed = true;
+    state.lastSeen = event.timestamp;
+    state.dependencies = dependencyList(event);
+    state.recent.push({ at: now, rank: SEVERITY_RANK[event.severity] });
+    const cutoff = now - HEALTH_WINDOW_MS;
+    while (state.recent.length > MAX_RECENT_PER_SERVICE || (state.recent[0] && state.recent[0].at < cutoff)) {
+      state.recent.shift();
+    }
+
+    const changed = [toService(state, now)];
+    for (const dependency of state.dependencies) {
+      if (this.services.has(dependency)) continue;
+      changed.push(toService(this.ensureService(dependency, event.timestamp), now));
+    }
+    return changed;
   }
 
-  markRecovered(target: string): void {
-    const service = this.services.get(target);
-    if (service) this.services.set(target, { ...service, health: "healthy", lastSeen: new Date().toISOString() });
-    for (const incident of this.incidents) {
-      if (incident.status !== "resolved" && incident.affectedServices.includes(target)) {
-        incident.status = "resolved";
-        incident.resolvedAt = new Date().toISOString();
-      }
+  private ensureService(id: string, seenAt: string): ServiceState {
+    let state = this.services.get(id);
+    if (!state) {
+      state = {
+        id,
+        dependencies: [...(DEFAULT_DEPENDENCIES[id] ?? [])],
+        lastSeen: seenAt,
+        observed: false,
+        recent: [],
+        recoveredAt: 0
+      };
+      this.services.set(id, state);
     }
+    return state;
   }
 
   private groupIncident(event: TelemetryEvent): Incident {
-    const eventTime = Date.parse(event.timestamp);
-    const existing = [...this.incidents].reverse().find((incident) => {
-      if (incident.status === "resolved") return false;
-      if (event.traceId && incident.eventIds.some((id) => this.events.find((item) => item.id === id)?.traceId === event.traceId)) return true;
-      return eventTime - Date.parse(incident.createdAt) < 120_000 && incident.affectedServices.some((service) => related(service, event.service));
-    });
+    const at = Date.parse(event.timestamp);
+    const rank = SEVERITY_RANK[event.severity];
+    const state = this.findOpenIncident(event, at);
 
-    if (existing) {
-      if (!existing.eventIds.includes(event.id)) existing.eventIds.push(event.id);
-      if (!existing.affectedServices.includes(event.service)) existing.affectedServices.push(event.service);
-      existing.evidence.push({ id: `ev-${event.id}`, eventId: event.id, summary: event.message.slice(0, 240), deterministic: true });
-      if (severityRank(event.severity) > severityRank(existing.severity)) existing.severity = event.severity;
-      return existing;
+    if (state) {
+      const { incident } = state;
+      if (incident.eventIds.length < MAX_INCIDENT_EVENTS) incident.eventIds.push(event.id);
+      if (incident.evidence.length < MAX_INCIDENT_EVIDENCE) incident.evidence.push(evidenceFor(event));
+      if (!incident.affectedServices.includes(event.service)) incident.affectedServices.push(event.service);
+      if (rank > SEVERITY_RANK[incident.severity]) incident.severity = event.severity;
+      if (rank > state.titleRank) {
+        incident.title = titleFor(event);
+        state.titleRank = rank;
+      }
+      state.lastFailureAt = Math.max(state.lastFailureAt, at);
+      this.indexTrace(event, incident.id);
+      return structuredClone(incident);
     }
 
     const incident: Incident = {
       id: `inc-${randomUUID()}`,
-      title: `${event.service} ${event.eventType.replaceAll("_", " ")}`,
+      title: titleFor(event),
       severity: event.severity,
       status: "investigating",
       createdAt: event.timestamp,
       affectedServices: [event.service],
       eventIds: [event.id],
-      evidence: [{ id: `ev-${event.id}`, eventId: event.id, summary: event.message.slice(0, 240), deterministic: true }],
+      evidence: [evidenceFor(event)],
       hypotheses: [],
       source: "connected"
     };
-    this.incidents.push(incident);
-    while (this.incidents.length > this.maxIncidents) this.incidents.shift();
-    return incident;
+    this.incidents.push({ incident, lastFailureAt: at, titleRank: rank });
+    this.indexTrace(event, incident.id);
+    while (this.incidents.length > this.maxIncidents) {
+      const removed = this.incidents.shift();
+      if (removed) this.forgetTraces(removed.incident.id);
+    }
+    return structuredClone(incident);
+  }
+
+  private findOpenIncident(event: TelemetryEvent, at: number): IncidentState | undefined {
+    if (event.traceId) {
+      const incidentId = this.traceToIncident.get(event.traceId);
+      const byTrace = this.incidents.find(({ incident }) => incident.id === incidentId);
+      if (byTrace && byTrace.incident.status !== "resolved") return byTrace;
+    }
+    for (let index = this.incidents.length - 1; index >= 0; index -= 1) {
+      const state = this.incidents[index];
+      if (!state || state.incident.status === "resolved") continue;
+      if (Math.abs(at - state.lastFailureAt) > GROUPING_GAP_MS) continue;
+      if (state.incident.affectedServices.some((service) => this.related(service, event.service))) return state;
+    }
+    return undefined;
+  }
+
+  private related(left: string, right: string): boolean {
+    if (left === right) return true;
+    const dependenciesOf = (name: string) => this.services.get(name)?.dependencies ?? DEFAULT_DEPENDENCIES[name] ?? [];
+    return dependenciesOf(left).includes(right) || dependenciesOf(right).includes(left);
+  }
+
+  private indexTrace(event: TelemetryEvent, incidentId: string): void {
+    if (!event.traceId) return;
+    this.traceToIncident.delete(event.traceId);
+    this.traceToIncident.set(event.traceId, incidentId);
+    while (this.traceToIncident.size > MAX_TRACE_INDEX) {
+      const oldest = this.traceToIncident.keys().next().value;
+      if (oldest === undefined) break;
+      this.traceToIncident.delete(oldest);
+    }
+  }
+
+  private forgetTraces(incidentId: string): void {
+    for (const [trace, id] of this.traceToIncident) {
+      if (id === incidentId) this.traceToIncident.delete(trace);
+    }
   }
 }
 
-function stableEventId(input: Omit<TelemetryEvent, "id" | "traceId" | "spanId"> & { traceId?: string | undefined; spanId?: string | undefined }): string {
+function toService(state: ServiceState, now: number): Service {
+  return {
+    id: state.id,
+    name: state.id,
+    health: healthOf(state, now),
+    dependencies: [...state.dependencies],
+    lastSeen: state.lastSeen
+  };
+}
+
+function healthOf(state: ServiceState, now: number): Service["health"] {
+  if (!state.observed) return "unknown";
+  const since = Math.max(now - HEALTH_WINDOW_MS, state.recoveredAt);
+  let worst = SEVERITY_RANK.info;
+  for (const sample of state.recent) {
+    if (sample.at >= since) worst = Math.max(worst, sample.rank);
+  }
+  if (worst >= SEVERITY_RANK.critical) return "down";
+  if (worst >= SEVERITY_RANK.warn) return "degraded";
+  return "healthy";
+}
+
+function evidenceFor(event: TelemetryEvent): Incident["evidence"][number] {
+  return { id: `ev-${event.id}`, eventId: event.id, summary: event.message.slice(0, 240), deterministic: true };
+}
+
+function titleFor(event: TelemetryEvent): string {
+  const words = event.eventType.replace(/[._-]+/gu, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : `${event.service} failure`;
+}
+
+function stableEventId(input: TelemetryInput): string {
   const digest = createHash("sha256")
     .update([input.timestamp, input.service, input.severity, input.eventType, input.message, input.traceId ?? "", input.spanId ?? ""].join("\0"))
     .digest("hex")
@@ -111,18 +294,12 @@ function stableEventId(input: Omit<TelemetryEvent, "id" | "traceId" | "spanId"> 
 
 function dependencyList(event: TelemetryEvent): string[] {
   const supplied = event.metadata.dependencies;
-  if (Array.isArray(supplied) && supplied.every((value) => typeof value === "string")) return [...new Set(supplied)];
-  return DEFAULT_DEPENDENCIES[event.service] ?? [];
+  if (Array.isArray(supplied) && supplied.every((value): value is string => typeof value === "string")) {
+    return [...new Set(supplied.map((value) => value.trim().toLowerCase()).filter(Boolean))];
+  }
+  return [...(DEFAULT_DEPENDENCIES[event.service] ?? [])];
 }
 
 function isAnomaly(event: TelemetryEvent): boolean {
-  return event.severity === "error" || event.severity === "critical" || event.eventType === "dependency_timeout";
-}
-
-function related(left: string, right: string): boolean {
-  return left === right || (DEFAULT_DEPENDENCIES[left]?.includes(right) ?? false) || (DEFAULT_DEPENDENCIES[right]?.includes(left) ?? false);
-}
-
-function severityRank(severity: TelemetryEvent["severity"]): number {
-  return ["debug", "info", "warn", "error", "critical"].indexOf(severity);
+  return SEVERITY_RANK[event.severity] >= SEVERITY_RANK.error || event.eventType === "dependency_timeout";
 }
