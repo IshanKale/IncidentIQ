@@ -73,6 +73,6 @@ TypeScript, React, Vite, Firebase AI Logic, Gemini Nano 4, Gemini 3.8 Flash, Fir
 - [x] Offline-capable app shell and local workflows
 - [x] Public repository-ready source and Apache 2.0 license
 - [x] Setup, test, demo, and hosting configuration
-- [ ] Live Firebase project verification recorded
+- [x] Live Firebase project verification recorded
 - [ ] Compatible-device offline inference verification recorded
-- [ ] Public Firebase Hosting URL added after authorized deployment
+- [x] Public Firebase Hosting URL: https://incidentiq-59bfc.web.app

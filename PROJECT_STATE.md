@@ -13,6 +13,8 @@
 - Verified production application-shell reload offline.
 - Configured Firebase project `incidentiq-59bfc` locally with reCAPTCHA Enterprise App Check.
 - Verified real Firebase AI Logic requests reached `gemini-3.8-flash`; quota errors fail safely into deterministic analysis.
+- Deployed Firebase Hosting at `https://incidentiq-59bfc.web.app` and verified production App Check exchange.
+- Added screenshots captured from the deployed application.
 
 ## Decisions
 
@@ -31,4 +33,3 @@
 
 - After quota reset, verify successful cloud inference, official fallback, and `IN_CLOUD` source metadata.
 - Verify on-device and offline inference on compatible Gemini Nano 4 hardware.
-- Deploy to Firebase Hosting and add the public URL after authorization.

@@ -10,7 +10,7 @@ Verified locally on 2026-11-28. Host: Linux, Node.js 20.19.5, npm 11.11.0, Googl
 | `npm run lint` | Passed |
 | `npm run typecheck` | Passed all five workspaces |
 | `npm test` | Passed: 8 files, 24 tests |
-| `npm run build` | Passed; web bundle 489.94 kB raw / 151.90 kB gzip at this run |
+| `npm run build` | Passed; web bundle 490.14 kB raw / 151.96 kB gzip at this run |
 | `npm run test:e2e` | Passed: 4 tests across desktop Chrome and Pixel 7 viewport |
 | `npm run docker:validate` | Passed |
 | `docker compose up --build -d` | Passed after fixing collector workspace packaging and IPv4 health checks |
@@ -35,6 +35,9 @@ Partially verified against Firebase project `incidentiq-59bfc` on 2026-11-28. Pu
 
 - App Check initialized without an App Check rejection.
 - The official Firebase AI Logic SDK sent real requests to `firebasevertexai.googleapis.com` for `gemini-3.8-flash`.
+- Firebase Hosting deployed successfully at `https://incidentiq-59bfc.web.app`.
+- The production domain uses a score-based reCAPTCHA Enterprise key owned by `incidentiq-59bfc`; hosted App Check token exchange passed.
+- The deployed service worker reloaded the application offline with navigation intact.
 - The service returned HTTP 429 `RESOURCE_EXHAUSTED`: the free-tier daily limit of 20 `generateContent` requests had been consumed.
 - The UI handled quota exhaustion without crashing and recorded deterministic fallback metrics.
 - A successful `IN_CLOUD` response and automatic hybrid fallback remain unverified until quota resets.

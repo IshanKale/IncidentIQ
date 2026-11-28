@@ -4,6 +4,12 @@
 
 IncidentIQ is a privacy-first, outage-resilient AI site reliability engineer for the Firebase #BuildHybridAI Hackathon. It detects incidents from multi-service telemetry, investigates them through Gemini Nano 4 and Firebase AI Logic, validates every evidence reference, and requires human approval before any sandbox recovery.
 
+**Live demo:** https://incidentiq-59bfc.web.app
+
+![IncidentIQ overview dashboard](docs/screenshots/overview.png)
+
+![IncidentIQ evidence-backed investigation](docs/screenshots/investigation.png)
+
 ## Why it matters
 
 Cloud-only incident assistants can become unavailable during network failures. Raw operational logs can also contain credentials and customer data. IncidentIQ keeps deterministic detection, privacy controls, local history, reports, and supported on-device investigation in the browser. Sanitized cloud reasoning is optional and consent-gated.
@@ -160,7 +166,7 @@ npx firebase-tools use --add
 npx firebase-tools deploy --only hosting
 ```
 
-Before deployment, configure production Firebase variables, register the final Hosting domain with App Check, keep debug mode disabled, and verify AI Logic enforcement. `firebase.json` serves `apps/web/dist` with SPA rewrites and security headers. No automatic production deployment is configured.
+The public demo is deployed at https://incidentiq-59bfc.web.app. Its production domains use a project-owned score-based reCAPTCHA Enterprise key. Debug mode remains development-only. `firebase.json` serves `apps/web/dist` with SPA rewrites and security headers. No automatic production deployment is configured.
 
 ## Security model
 
