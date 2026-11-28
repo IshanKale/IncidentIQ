@@ -49,19 +49,42 @@ The Fastify collector accepts bounded JSON events, validates them with shared Zo
 | Private | `ONLY_ON_DEVICE` | Never | Deterministic analysis continues |
 | Cloud | `ONLY_IN_CLOUD` | Sanitized input with consent | Clear bounded error |
 
-The browser invokes `initializeDeviceModel()` only from a user action. Chrome owns Gemini Nano 4 download and availability. Firebase AI Logic uses `GoogleAIBackend`; cloud inference uses stable `gemini-3.8-flash`. The system trusts only `response.inferenceSource`, never connectivity guesses.
+The browser invokes `initializeDeviceModel()` only from a user action. Chrome owns Gemini Nano 4 download and availability. Firebase AI Logic uses `GoogleAIBackend`; cloud inference uses stable `gemini-3.8-flash`. The system trusts only `response.inferenceSource`, never connectivity guesses. In Hybrid mode with consent, the root-cause stage uses `PREFER_IN_CLOUD` because it reasons across services; the other stages keep `PREFER_ON_DEVICE`.
+
+The Firebase SDK loads on first use as a separate chunk. Sessions without a Firebase configuration never download it. Configured sessions prefetch it while the browser is idle, so the service worker has it cached before the network drops.
+
+Errors map to stable codes from the SDK's HTTP status and error code, for example `QUOTA_EXHAUSTED` for HTTP 429 and `DEVICE_MODEL_UNAVAILABLE` when Gemini Nano is missing. After `QUOTA_EXHAUSTED`, cloud calls pause for 10 minutes; a ready on-device model keeps working during the pause.
 
 ## Investigation agents
 
 The application agents are bounded pipeline stages, not autonomous recursive actors:
 
-1. Log analysis extracts significant patterns and event references.
+1. Log analysis groups failures into patterns and names the affected services.
 2. Root cause ranks origins versus downstream symptoms.
-3. Debugging lists checks and missing evidence.
-4. Recovery creates safe checks and structured recovery proposals.
-5. Verification challenges evidence references and contradictions.
+3. Debugging lists checks and missing evidence. It runs for critical incidents and incidents with more than five events.
+4. Recovery proposes one allowlisted sandbox action, if one fits.
+5. Verification checks cited evidence, contradictions, and whether AI and deterministic rankings agree.
 
-Structured output is parsed and validated. Invalid output degrades to deterministic conclusions and cannot crash the UI. Telemetry is quoted as untrusted data inside prompts. Log instructions cannot change system policy or authorize actions.
+### Deterministic root-cause analysis
+
+`analyzeRootCause()` in `packages/telemetry/src/rootCause.ts` ranks suspects before any model runs. It works offline and gives every stage a real fallback. It scores each failing or named service on these signals:
+
+- Other services name it in their failure messages, for example `orders returned HTTP 503` or `ECONNREFUSED database:5432`.
+- Failing services call it directly or indirectly.
+- It reported a `critical` event.
+- It failed first.
+
+A service that depends on another credible failure is a symptom. A dependency that a sibling reached successfully after the first failure loses most of its score. That separates a database outage from one service that cannot reach a healthy database, which is the Docker `dependency-failure` scenario.
+
+The analysis also proposes the allowlisted recovery for the leading suspect. `isRecoveryAllowed()` checks every proposal.
+
+### Model output
+
+Firebase receives `STAGE_OUTPUT_JSON_SCHEMA` as `responseJsonSchema`, and Gemini Nano receives it as `responseConstraint`, so both return JSON in one shape. The browser assigns hypothesis IDs, severity, and provenance itself. Evidence IDs that are not in the incident are dropped, and a hypothesis left without evidence is `unverified`. AI hypotheses replace the deterministic ranking only when they cite real evidence. Output that does not parse counts as a failed call with `INVALID_OUTPUT`.
+
+When a call fails with a code that will repeat, such as `QUOTA_EXHAUSTED`, `APP_CHECK_FAILED`, `NETWORK_UNAVAILABLE`, or `CLOUD_CONSENT_REQUIRED`, the remaining stages skip the model. A broken configuration costs one request instead of five.
+
+Telemetry is quoted as untrusted data inside prompts. Log instructions cannot change system policy or authorize actions.
 
 ## Privacy firewall
 

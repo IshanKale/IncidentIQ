@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { InferenceMode } from "firebase/ai";
-import { decideInferenceRoute } from "./routing";
+import { decideInferenceRoute, SDK_MODE } from "./routing";
 
 describe("decideInferenceRoute", () => {
+  it("declares the same mode values as the Firebase SDK", () => {
+    expect(SDK_MODE).toEqual(InferenceMode);
+  });
+
   it("never permits cloud in private mode", () => {
     expect(decideInferenceRoute("private", true)).toMatchObject({
       sdkMode: InferenceMode.ONLY_ON_DEVICE,

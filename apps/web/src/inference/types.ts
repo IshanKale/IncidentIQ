@@ -1,3 +1,4 @@
+import type { RecoveryProposal } from "@incidentiq/telemetry/root-cause";
 import type {
   Evidence,
   Hypothesis,
@@ -56,6 +57,12 @@ export interface InvestigationResult {
   metrics: InferenceMetric[];
   evidence: Evidence[];
   completed: boolean;
+  /** Final ranked hypotheses: AI conclusions when they cite real evidence, otherwise the deterministic ranking. */
+  hypotheses: Hypothesis[];
+  /** Allowlisted sandbox action for the leading hypothesis, if one fits. Never executed without approval. */
+  recovery: RecoveryProposal | undefined;
+  /** Model calls made, and the error that stopped further calls, if any. */
+  ai: { calls: number; stoppedBy: string | undefined };
 }
 
 export interface ModelReadiness {
