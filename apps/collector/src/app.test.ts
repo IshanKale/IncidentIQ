@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp, type CollectorOptions } from "./app.js";
 
 const TOKEN = "test-token-123";
@@ -139,6 +139,34 @@ describe("collector scenarios and recovery", () => {
     expect(approved.statusCode).toBe(200);
     expect(approved.json().result).toBe("succeeded");
     expect((await recover({ incidentId, type: "reset-latency", target: "payments", approved: true })).statusCode).toBe(409);
+  });
+
+  it("requires all sustained health probes before resolving", async () => {
+    const recoveryVerifier = vi.fn(async () => true);
+    const { app, store } = await collector({ recoveryVerifier, recoveryVerificationChecks: 3 });
+    const created = await app.inject({ method: "POST", url: "/v1/telemetry", headers, payload: event() });
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/recovery",
+      headers,
+      payload: { incidentId: created.json().incidentId, type: "reset-latency", target: "payments", approved: true }
+    });
+    expect(response.json().verification).toMatchObject({ status: "passed", passedChecks: 3, requiredChecks: 3 });
+    expect(recoveryVerifier).toHaveBeenCalledTimes(3);
+    expect(store.snapshot().incidents[0]?.status).toBe("resolved");
+  });
+
+  it("keeps an incident recovering when a sustained probe fails", async () => {
+    const { app, store } = await collector({ recoveryVerifier: async () => false, recoveryVerificationChecks: 3 });
+    const created = await app.inject({ method: "POST", url: "/v1/telemetry", headers, payload: event() });
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/recovery",
+      headers,
+      payload: { incidentId: created.json().incidentId, type: "reset-latency", target: "payments", approved: true }
+    });
+    expect(response.json()).toMatchObject({ result: "failed", verification: { status: "failed", passedChecks: 0, requiredChecks: 3 } });
+    expect(store.snapshot().incidents[0]?.status).toBe("recovering");
   });
 
   it("proxies scenario control with the scenario token", async () => {

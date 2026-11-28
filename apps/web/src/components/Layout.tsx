@@ -112,6 +112,9 @@ export function Layout({ children, settings, source, collectorStatus, collectorM
                   {collectorStatus === "connected" ? "live" : collectorStatus}
                 </span>
               )}
+              {settings.outageSurvivalMode && (
+                <span className="survival-status"><ShieldCheck size={15} />Outage survival</span>
+              )}
               <span className={online ? "online" : "offline"} role="status">
                 {online ? <Wifi size={15} /> : <WifiOff size={15} />}
                 {online ? "Online" : "Offline"}

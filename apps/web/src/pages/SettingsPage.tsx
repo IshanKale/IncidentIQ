@@ -13,12 +13,13 @@ const MODES = [
 interface SettingsPageProps {
   settings: AppSettings;
   readiness: ModelReadiness;
+  pendingCount: number;
   initialize: () => Promise<void>;
   change: (settings: AppSettings) => void;
   clear: () => void;
 }
 
-export function SettingsPage({ settings, readiness, initialize, change, clear }: SettingsPageProps) {
+export function SettingsPage({ settings, readiness, pendingCount, initialize, change, clear }: SettingsPageProps) {
   const [collectorUrl, setCollectorUrl] = useState(settings.collectorUrl);
   const [confirmClear, setConfirmClear] = useState(false);
   const urlError = collectorUrlError(collectorUrl);
@@ -59,6 +60,13 @@ export function SettingsPage({ settings, readiness, initialize, change, clear }:
               <small>Only sanitized input can use Firebase cloud inference.</small>
             </span>
             <input type="checkbox" checked={settings.cloudConsent} onChange={(event) => change({ ...settings, cloudConsent: event.target.checked })} />
+          </label>
+          <label className={`toggle-row survival-toggle ${settings.outageSurvivalMode ? "active" : ""}`}>
+            <span>
+              <strong>Outage Survival Mode</strong>
+              <small>Force local-only analysis and queue bounded cloud enhancement. {pendingCount} pending.</small>
+            </span>
+            <input type="checkbox" checked={settings.outageSurvivalMode} onChange={(event) => change({ ...settings, outageSurvivalMode: event.target.checked })} />
           </label>
           {settings.inferenceMode === "cloud" && !settings.cloudConsent && (
             <p className="inline-status error">Cloud mode needs consent; investigations use deterministic analysis until it is on.</p>

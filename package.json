@@ -16,6 +16,7 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
+    "test:benchmark": "vitest run tests/benchmark/root-cause.test.ts",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:demo": "node --test demo/*/src/*.test.mjs",

@@ -1,6 +1,7 @@
 import { Activity, BrainCircuit, Check, Cloud, HardDrive, ShieldCheck, WifiOff } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { Incident, InferenceMetric } from "@incidentiq/contracts";
+import type { InvestigationProgress } from "../agents/orchestrator";
 import type { InvestigationResult, InvestigationStage } from "../inference/types";
 import { logsLink, PageHead } from "./shared";
 
@@ -18,11 +19,12 @@ interface InvestigationPageProps {
   incidents: Incident[];
   metrics: InferenceMetric[];
   investigation: InvestigationResult | undefined;
+  progress: InvestigationProgress | undefined;
   investigating: boolean;
   preview: Preview | undefined;
 }
 
-export function InvestigationPage({ incidents, metrics, investigation, investigating, preview }: InvestigationPageProps) {
+export function InvestigationPage({ incidents, metrics, investigation, progress, investigating, preview }: InvestigationPageProps) {
   const incident = incidents.find((item) => item.id === investigation?.incidentId) ?? incidents.at(-1);
   const hypotheses = investigation?.stages.flatMap((stage) => stage.hypotheses) ?? [];
   const calls = investigation ? metrics.filter((metric) => metric.incidentId === investigation.incidentId) : [];
@@ -38,7 +40,7 @@ export function InvestigationPage({ incidents, metrics, investigation, investiga
           investigating && (
             <span className="mode-label" role="status">
               <Activity size={14} />
-              Investigating
+              Request {Math.min((progress?.requestIndex ?? 0) + 1, progress?.totalRequests ?? 2)}/{progress?.totalRequests ?? 2}
             </span>
           )
         }
@@ -52,10 +54,15 @@ export function InvestigationPage({ incidents, metrics, investigation, investiga
             </div>
             <BrainCircuit size={18} />
           </div>
+          <div className="investigation-progress">
+            <progress max={5} value={progress?.completedStages ?? investigation?.stages.length ?? 0} />
+            <small>{progress?.completedStages ?? investigation?.stages.length ?? 0}/5 stages complete</small>
+          </div>
           <div className="agent-stages" aria-live="polite">
             {STAGES.map(({ id, label }, index) => {
               const stage = investigation?.stages.find((result) => result.stage === id);
-              const status = stage?.summary ?? (investigation ? "Skipped for this bounded investigation." : investigating ? "Running or waiting…" : "Waiting for an incident");
+              const active = progress?.activeStageIds.includes(id);
+              const status = stage?.summary ?? (active ? "Running in current bounded request…" : investigation ? "Skipped for this bounded investigation." : investigating ? "Queued within bounded workflow…" : "Waiting for an incident");
               return (
                 <div className={stage ? "complete" : "pending"} key={id}>
                   <span>{stage ? <Check size={14} /> : index + 1}</span>
@@ -86,20 +93,19 @@ export function InvestigationPage({ incidents, metrics, investigation, investiga
             </div>
           </div>
           {stoppedBy && <p className="inline-status error">Model unavailable for this incident: {stoppedBy}. Deterministic analysis filled every stage.</p>}
-          {metrics.length ? (
-            metrics
+          {calls.length ? (
+            calls
               .slice(-10)
               .reverse()
               .map((metric) => (
-                <div className="inference-row" key={metric.id}>
+                <div className={`inference-row ${metric.success ? "success" : "failed"}`} key={metric.id}>
                   <span>
                     {metric.source === "ON_DEVICE" ? <HardDrive size={16} /> : metric.source === "IN_CLOUD" ? <Cloud size={16} /> : <ShieldCheck size={16} />}
                   </span>
                   <div>
                     <strong>{metric.stage}</strong>
                     <small>
-                      {metric.model ?? metric.source}
-                      {metric.errorCode ? ` · ${metric.errorCode}` : ""}
+                      {metric.success ? `${metric.model ?? metric.source} · success` : `AI unavailable · ${metric.errorCode ?? "INFERENCE_FAILED"} · deterministic fallback`}
                     </small>
                   </div>
                   <time>{metric.durationMs}ms</time>

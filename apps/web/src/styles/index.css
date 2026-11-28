@@ -1450,3 +1450,7 @@ progress {
 .panel-head h2 a:hover {
   text-decoration: underline;
 }
+.source-comparison{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.source-comparison>div{display:flex;min-width:0;flex-direction:column;gap:6px;padding:12px;border:1px solid var(--border);border-radius:7px}.source-comparison strong{font-size:9px;color:#e4e4e7}.source-comparison span,.source-comparison time{font-size:8px;color:var(--muted)}.failure-list{display:grid;gap:8px}.failure-list>div{display:flex;align-items:center;justify-content:space-between;padding:10px;border-top:1px solid var(--border)}.failure-list code{font-size:8px;color:var(--danger)}.failure-list strong{font-size:10px}
+.top-status .survival-status{color:var(--warning)}.survival-toggle.active{border-color:rgba(251,191,36,.3);background:rgba(251,191,36,.04)}
+.investigation-progress{display:flex;align-items:center;gap:10px;margin-bottom:8px}.investigation-progress progress{margin:0;flex:1}.investigation-progress small{font-size:8px;color:var(--muted);white-space:nowrap}.source-chip.failure-chip,.inference-row.failed small{color:var(--danger)}.source-chip.failure-chip{border-color:rgba(248,113,113,.24);background:rgba(248,113,113,.05)}.inference-row.failed>span{border-color:rgba(248,113,113,.2);color:var(--danger)}
+@media(max-width:520px){.source-comparison{grid-template-columns:1fr}}

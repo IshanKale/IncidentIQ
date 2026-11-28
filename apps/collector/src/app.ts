@@ -32,6 +32,9 @@ export interface CollectorOptions {
   allowedOrigins?: string[];
   scenarioControllerUrl?: string | undefined;
   scenarioToken?: string;
+  recoveryVerificationUrl?: string;
+  recoveryVerificationChecks?: number;
+  recoveryVerifier?: (() => Promise<boolean>) | undefined;
   maxEvents?: number;
   rateLimitPerMinute?: number;
   logger?: FastifyServerOptions["logger"];
@@ -192,8 +195,23 @@ export async function buildApp(options: CollectorOptions = {}) {
       if (!outcome.response.ok) return reply.code(502).send({ error: "Scenario controller rejected recovery" });
     }
 
-    const resolved = store.resolveIncident(action.incidentId, action.target, now());
-    const result = { ...action, result: "succeeded" as const, executedAt: new Date(now()).toISOString() };
+    const recovering = store.markRecovering(action.incidentId);
+    if (recovering) hub.publish("incident", recovering);
+    const executedAt = new Date(now()).toISOString();
+    const verificationUrl = options.recoveryVerificationUrl ?? process.env.RECOVERY_VERIFICATION_URL;
+    const requiredChecks = Math.min(5, Math.max(1, options.recoveryVerificationChecks ?? 3));
+    const verification = options.recoveryVerifier
+      ? await verifyRecovery(options.recoveryVerifier, requiredChecks)
+      : verificationUrl
+        ? await verifyRecovery(() => probeRecoveryPath(verificationUrl), requiredChecks)
+        : { status: "passed" as const, passedChecks: 1, requiredChecks: 1 };
+    const resolved = verification.status === "passed" ? store.resolveIncident(action.incidentId, action.target, now()) : undefined;
+    const result = {
+      ...action,
+      result: verification.status === "passed" ? "succeeded" as const : "failed" as const,
+      executedAt,
+      verification: { ...verification, completedAt: new Date(now()).toISOString() }
+    };
     hub.publish("recovery", result);
     if (resolved) {
       hub.publish("incident", resolved.incident);
@@ -223,4 +241,23 @@ function parseJson(line: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+async function probeRecoveryPath(url: string): Promise<boolean> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(4_000) });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function verifyRecovery(check: () => Promise<boolean>, requiredChecks: number): Promise<{ status: "passed" | "failed"; passedChecks: number; requiredChecks: number }> {
+  let passedChecks = 0;
+  for (let index = 0; index < requiredChecks; index += 1) {
+    if (!await check()) return { status: "failed", passedChecks, requiredChecks };
+    passedChecks += 1;
+    if (index + 1 < requiredChecks) await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return { status: "passed", passedChecks, requiredChecks };
 }

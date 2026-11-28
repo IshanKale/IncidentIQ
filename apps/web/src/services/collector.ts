@@ -1,4 +1,5 @@
 import { collectorSnapshotSchema, type CollectorSnapshot, type RecoveryAction } from "@incidentiq/contracts";
+import { z } from "zod";
 
 const TIMEOUT_MS = 5_000;
 
@@ -13,7 +14,18 @@ export async function fetchCollectorSnapshot(baseUrl: string, token: string, sig
   return parsed.data;
 }
 
-export async function executeCollectorRecovery(baseUrl: string, token: string, action: Pick<RecoveryAction, "incidentId" | "type" | "target">): Promise<void> {
+const recoveryResultSchema = z.object({
+  result: z.enum(["succeeded", "failed", "pending"]),
+  verification: z.object({
+    status: z.enum(["passed", "failed", "pending"]),
+    passedChecks: z.number().int().nonnegative(),
+    requiredChecks: z.number().int().positive(),
+    completedAt: z.string().datetime()
+  })
+});
+export type RecoveryExecution = z.infer<typeof recoveryResultSchema>;
+
+export async function executeCollectorRecovery(baseUrl: string, token: string, action: Pick<RecoveryAction, "incidentId" | "type" | "target">): Promise<RecoveryExecution> {
   const response = await fetch(endpoint(baseUrl, "/v1/recovery"), {
     method: "POST",
     headers: { "content-type": "application/json", "x-incidentiq-token": token },
@@ -21,6 +33,9 @@ export async function executeCollectorRecovery(baseUrl: string, token: string, a
     signal: AbortSignal.timeout(TIMEOUT_MS)
   });
   if (!response.ok) throw new Error(`Recovery rejected with HTTP ${response.status}`);
+  const parsed = recoveryResultSchema.safeParse(await response.json());
+  if (!parsed.success) throw new Error("Recovery returned an invalid verification result");
+  return parsed.data;
 }
 
 function endpoint(baseUrl: string, path: string): string {

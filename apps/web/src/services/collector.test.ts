@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchCollectorSnapshot } from "./collector";
+import { executeCollectorRecovery, fetchCollectorSnapshot } from "./collector";
 
 afterEach(() => vi.unstubAllGlobals());
 describe("collector client", () => {
@@ -13,5 +13,11 @@ describe("collector client", () => {
   it("rejects malformed collector data", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ events: "bad" }), { status: 200 })));
     await expect(fetchCollectorSnapshot("http://localhost:8787", "token")).rejects.toThrow("invalid snapshot");
+  });
+
+  it("returns sustained recovery verification truthfully", async () => {
+    const result = { result: "succeeded", verification: { status: "passed", passedChecks: 3, requiredChecks: 3, completedAt: "2026-11-29T00:00:00.000Z" } };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(result), { status: 200 })));
+    await expect(executeCollectorRecovery("http://localhost:8787", "token", { incidentId: "inc-1", type: "restore-service", target: "payments" })).resolves.toEqual(result);
   });
 });

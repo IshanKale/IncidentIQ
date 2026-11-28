@@ -17,10 +17,15 @@ export function AnalyticsPage({ incidents, events, metrics, services }: SharedPr
       count: events.filter((event) => event.service === service && (event.severity === "error" || event.severity === "critical")).length
     }))
     .sort((left, right) => right.count - left.count);
-  const bySource = (Object.keys(SOURCE_LABELS) as InferenceMetric["source"][]).map((source) => ({
-    label: SOURCE_LABELS[source],
-    count: metrics.filter((metric) => metric.source === source).length
-  }));
+  const bySource = (Object.keys(SOURCE_LABELS) as InferenceMetric["source"][]).map((source) => {
+    const requests = metrics.filter((metric) => metric.source === source);
+    return {
+      label: SOURCE_LABELS[source],
+      count: requests.length,
+      successes: requests.filter((metric) => metric.success).length,
+      meanMs: requests.length ? Math.round(requests.reduce((sum, metric) => sum + metric.durationMs, 0) / requests.length) : undefined
+    };
+  });
   const answered = metrics.filter((metric) => metric.success && metric.source !== "DETERMINISTIC");
   const failures = Object.entries(
     metrics.reduce<Record<string, number>>((counts, metric) => {
@@ -50,7 +55,7 @@ export function AnalyticsPage({ incidents, events, metrics, services }: SharedPr
       </section>
       <div className="dashboard-grid top-gap">
         <BarPanel eyebrow="Error distribution" title="By service" rows={errorCounts} empty="No error events yet." />
-        <BarPanel eyebrow="Execution truth" title="Inference by source" rows={bySource} empty="No inference calls yet." />
+        <SourceComparison rows={bySource} />
         {failures.length > 0 && (
           <article className="panel">
             <div className="panel-head">
@@ -70,6 +75,17 @@ export function AnalyticsPage({ incidents, events, metrics, services }: SharedPr
         )}
       </div>
     </>
+  );
+}
+
+function SourceComparison({ rows }: { rows: { label: string; count: number; successes: number; meanMs: number | undefined }[] }) {
+  return (
+    <article className="panel">
+      <div className="panel-head"><div><span>Execution truth</span><h2>Actual source latency</h2></div></div>
+      <div className="source-comparison">
+        {rows.map((row) => <div key={row.label}><strong>{row.label}</strong><span>{row.count} requests</span><span>{row.successes} successful</span><time>{row.meanMs === undefined ? "No data" : `${row.meanMs}ms mean`}</time></div>)}
+      </div>
+    </article>
   );
 }
 

@@ -107,6 +107,13 @@ export class TelemetryStore {
     return state ? structuredClone(state.incident) : undefined;
   }
 
+  markRecovering(incidentId: string): Incident | undefined {
+    const state = this.incidents.find(({ incident }) => incident.id === incidentId);
+    if (!state || state.incident.status === "resolved") return undefined;
+    state.incident.status = "recovering";
+    return structuredClone(state.incident);
+  }
+
   /**
    * Resolves one incident after an approved recovery. Health windows for the
    * recovered target and every affected service restart, so old failures do not

@@ -27,6 +27,7 @@ services:
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173,http://127.0.0.1:4173}
       SCENARIO_CONTROLLER_URL: http://scenarios:8790
       SCENARIO_TOKEN: ${SCENARIO_TOKEN:-incidentiq-scenario-token}
+      RECOVERY_VERIFICATION_URL: http://gateway:4100/checkout
     ports: ["127.0.0.1:8787:8787"]
     depends_on:
       scenarios: { condition: service_healthy }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseStageOutput } from "./schemas";
+import { parseBatchStageOutput, parseStageOutput } from "./schemas";
 
 describe("parseStageOutput", () => {
   it("parses fenced structured output", () => {
@@ -9,5 +9,14 @@ describe("parseStageOutput", () => {
 
   it("fails closed on malformed output", () => {
     expect(parseStageOutput("not json")).toBeNull();
+  });
+
+  it("requires every requested stage exactly once", () => {
+    const text = JSON.stringify({ stages: [
+      { stage: "log-analysis", summary: "Patterns", evidenceIds: [], actions: [], hypotheses: [] },
+      { stage: "root-cause", summary: "Cause", evidenceIds: [], actions: [], hypotheses: [] }
+    ] });
+    expect(parseBatchStageOutput(text, ["log-analysis", "root-cause"])?.stages).toHaveLength(2);
+    expect(parseBatchStageOutput(text, ["log-analysis", "verification"])).toBeNull();
   });
 });

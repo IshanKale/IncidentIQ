@@ -6,70 +6,93 @@ import type {
   InvestigationStage,
   StageConclusion
 } from "../inference/types";
-import { buildStagePrompt } from "./prompts";
-import { parseStageOutput } from "./schemas";
-
-const ALL_STAGES: InvestigationStage[] = [
-  "log-analysis",
-  "root-cause",
-  "debugging",
-  "recovery",
-  "verification"
-];
+import { buildStageBatchPrompt, STAGE_BATCHES } from "./prompts";
+import { parseBatchStageOutput } from "./schemas";
 
 export class InvestigationOrchestrator {
-  constructor(private readonly engine: HybridInferenceEngine, private readonly maxRequests = 5) {}
+  constructor(private readonly engine: HybridInferenceEngine, private readonly maxRequests = 2) {}
 
-  async investigate(context: InvestigationContext): Promise<InvestigationResult> {
+  async investigate(context: InvestigationContext, onProgress?: (progress: InvestigationProgress) => void): Promise<InvestigationResult> {
     const eventIds = new Set(context.events.map((event) => event.id));
     const evidence = buildEvidence(context);
     const stages: StageConclusion[] = [];
     const metrics = [];
-    const plan = chooseStages(context.events.length, context.incident.severity).slice(0, this.maxRequests);
+    const batches = STAGE_BATCHES.slice(0, Math.max(1, Math.min(this.maxRequests, STAGE_BATCHES.length)));
+    onProgress?.({ incidentId: context.incident.id, completedStages: 0, completedStageIds: [], activeStageIds: [...batches[0]!], totalStages: 5, requestIndex: 0, totalRequests: batches.length, state: "running" });
 
-    for (const stage of plan) {
-      const deterministic = deterministicSummary(stage, context.events);
+    for (const [requestIndex, batch] of batches.entries()) {
+      const representativeStage = batch[0]!;
+      const deterministic = batch.map((stage) => deterministicSummary(stage, context.events)).join("\n");
       const response = await this.engine.generate({
         incidentId: context.incident.id,
-        stage,
-        prompt: buildStagePrompt(stage, context.incident, context.events, stages),
+        stage: representativeStage,
+        prompt: buildStageBatchPrompt(batch, context.incident, context.events, stages, context.mode),
         mode: context.mode,
         cloudConsent: context.cloudConsent
       }, deterministic);
       metrics.push(response.metric);
-      const parsed = parseStageOutput(response.text);
-      stages.push(parsed
-        ? {
-            stage,
-            summary: parsed.summary,
-            evidenceIds: parsed.evidenceIds.filter((id) => eventIds.has(id)),
-            actions: parsed.actions,
-            hypotheses: parsed.hypotheses.map((hypothesis) => validateHypothesisEvidence(hypothesis, eventIds)),
-            source: response.source
-          }
-        : {
-            stage,
-            summary: deterministic,
-            evidenceIds: context.events.filter((event) => event.severity === "critical" || event.severity === "error").slice(0, 10).map((event) => event.id),
-            actions: ["Review linked evidence and collect missing dependency health data."],
-            hypotheses: [],
-            source: "DETERMINISTIC"
-          });
+      const parsed = parseBatchStageOutput(response.text, batch);
+      if (!parsed && response.metric.success) {
+        response.metric.success = false;
+        response.metric.errorCode = "MALFORMED_RESPONSE";
+      }
+      for (const stage of batch) {
+        const stageOutput = parsed?.stages.find((output) => output.stage === stage);
+        stages.push(stageOutput
+          ? {
+              stage,
+              summary: stageOutput.summary,
+              evidenceIds: stageOutput.evidenceIds.filter((id) => eventIds.has(id)),
+              actions: stageOutput.actions,
+              hypotheses: stageOutput.hypotheses.map((hypothesis) => validateHypothesisEvidence(hypothesis, eventIds)),
+              source: response.source
+            }
+          : deterministicConclusion(stage, context));
+      }
+      onProgress?.({
+        incidentId: context.incident.id,
+        completedStages: stages.length,
+        completedStageIds: stages.map((stage) => stage.stage),
+        activeStageIds: [...(batches[requestIndex + 1] ?? [])],
+        totalStages: 5,
+        requestIndex: requestIndex + 1,
+        totalRequests: batches.length,
+        state: "running"
+      });
     }
 
-    return {
+    const result = {
       incidentId: context.incident.id,
       stages,
       metrics,
       evidence,
       completed: stages.at(-1)?.stage === "verification"
     };
+    onProgress?.({ incidentId: context.incident.id, completedStages: stages.length, completedStageIds: stages.map((stage) => stage.stage), activeStageIds: [], totalStages: 5, requestIndex: batches.length, totalRequests: batches.length, state: "complete" });
+    return result;
   }
 }
 
-function chooseStages(eventCount: number, severity: string): InvestigationStage[] {
-  if (eventCount <= 5 && severity !== "critical") return ["log-analysis", "recovery", "verification"];
-  return ALL_STAGES;
+export interface InvestigationProgress {
+  incidentId: string;
+  completedStages: number;
+  completedStageIds: InvestigationStage[];
+  activeStageIds: InvestigationStage[];
+  totalStages: number;
+  requestIndex: number;
+  totalRequests: number;
+  state: "running" | "complete";
+}
+
+function deterministicConclusion(stage: InvestigationStage, context: InvestigationContext): StageConclusion {
+  return {
+    stage,
+    summary: deterministicSummary(stage, context.events),
+    evidenceIds: context.events.filter((event) => event.severity === "critical" || event.severity === "error").slice(0, 10).map((event) => event.id),
+    actions: ["Review linked evidence and collect missing dependency health data."],
+    hypotheses: [],
+    source: "DETERMINISTIC"
+  };
 }
 
 function buildEvidence(context: InvestigationContext): Evidence[] {
