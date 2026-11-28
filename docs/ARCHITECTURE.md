@@ -33,7 +33,13 @@ flowchart LR
 
 ## Frontend
 
-The Vite React application uses functional route views behind a shared sidebar and compact status bar. Expensive views load lazily. Hosted replay is the safe default; connected mode consumes the local collector SSE endpoint. The source label never calls replay data live production data.
+The Vite React application uses functional route views behind a shared sidebar and compact status bar. Hosted replay is the safe default. The source label never calls replay data live production data.
+
+Connected mode subscribes to the collector's `/v1/stream` with `fetch`, because `EventSource` cannot send the `x-incidentiq-token` header. It loads `/v1/snapshot` after the stream opens, so nothing published in between is lost. When the stream is unavailable, the status bar shows `polling`: the app refreshes the snapshot every five seconds and retries the stream with exponential backoff up to 30 seconds. Stream messages are validated against the shared contracts before they reach state.
+
+Connected incidents are investigated after they stop growing for 2.5 seconds, and no later than 6 seconds after a run becomes due, because steady traffic can keep an incident growing indefinitely. An incident that grows by half again is investigated once more. The investigation also receives events that share a trace with the incident, so a successful sibling call can count as contradicting evidence. Investigation hypotheses are kept per incident and survive collector refreshes.
+
+Settings load from IndexedDB before anything is written, so defaults never overwrite a saved choice. An error boundary keeps one broken view from blanking the app.
 
 The service map renders configured dependencies. AI-proposed relationships remain hypotheses and do not alter this graph.
 
@@ -71,7 +77,9 @@ Detection reduces risk but is not claimed infallible. Private mode creates no ap
 
 ## Offline behavior
 
-The service worker precaches the application shell and static build assets. IndexedDB supports incident history, replay, deterministic investigation, exports, and pending cloud stages while offline. On-device inference additionally needs Chrome Desktop 139+, flags, downloaded model, compatible hardware, and prior user initialization. Cloud work resumes only after connectivity and consent checks.
+The service worker precaches the application shell and the build assets that `index.html` references, so the first visit is enough to work offline. Navigations are network-first with the cached shell as fallback, and hashed `/assets/` files are cache-first. Cross-origin requests (collector, Firebase, reCAPTCHA) bypass the worker, so telemetry and model responses never enter Cache Storage.
+
+IndexedDB holds incidents, their telemetry, investigation results, inference metrics, and settings. Replay history, including investigation results, is restored on reload and filtered by source so replay and connected data never mix. Retention applies to incidents, telemetry, metrics, and investigations. On-device inference additionally needs Chrome Desktop 139+, flags, downloaded model, compatible hardware, and prior user initialization. Cloud work resumes only after connectivity and consent checks.
 
 ## Recovery authorization
 
