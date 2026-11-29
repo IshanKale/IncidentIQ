@@ -24,6 +24,7 @@ const scenarios = {
   ],
   network: [
     ["inventory", "error", "getaddrinfo ENOTFOUND database.internal", "dependency.error"],
+    ["payments", "info", "Payment ledger write committed in 9ms", "request.ok"],
     ["orders", "warn", "Inventory reservation unavailable; order held", "request.degraded"],
     ["gateway", "warn", "Order accepted with delayed inventory confirmation", "http.response"]
   ]
@@ -52,7 +53,7 @@ export function buildScenario(scenario: DemoScenario): { events: TelemetryEvent[
     severity: scenario === "database" ? "critical" : "error",
     status: "identified",
     createdAt: events[0]!.timestamp,
-    affectedServices: [...new Set(events.map((event) => event.service))],
+    affectedServices: [...new Set(events.filter((event) => event.severity !== "info").map((event) => event.service))],
     eventIds: events.map((event) => event.id),
     evidence: events.map((event, index) => ({ id: `ev-${index + 1}`, eventId: event.id, summary: event.message, deterministic: true })),
     hypotheses: [{

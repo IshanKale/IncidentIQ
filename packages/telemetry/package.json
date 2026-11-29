@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
+  "exports": { ".": "./src/index.ts", "./root-cause": "./src/rootCause.ts" },
   "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
   "dependencies": { "@incidentiq/contracts": "*" },
   "devDependencies": { "typescript": "^5.9.3", "vitest": "^4.0.14" }

@@ -13,6 +13,7 @@
   "dependencies": {
     "@incidentiq/contracts": "*",
     "@incidentiq/privacy": "*",
+    "@incidentiq/telemetry": "*",
     "firebase": "^13.4.0",
     "idb": "^8.0.3",
     "lucide-react": "^0.555.0",

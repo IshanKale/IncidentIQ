@@ -1,4 +1,5 @@
 import type { Evidence, Hypothesis } from "@incidentiq/contracts";
+import { analyzeRootCause, type RootCauseAnalysis } from "@incidentiq/telemetry/root-cause";
 import { deterministicSummary, HybridInferenceEngine } from "../inference/engine";
 import type {
   InvestigationContext,
@@ -15,6 +16,7 @@ export class InvestigationOrchestrator {
   async investigate(context: InvestigationContext, onProgress?: (progress: InvestigationProgress) => void): Promise<InvestigationResult> {
     const eventIds = new Set(context.events.map((event) => event.id));
     const evidence = buildEvidence(context);
+    const analysis = analyzeRootCause(context.events);
     const stages: StageConclusion[] = [];
     const metrics = [];
     const batches = STAGE_BATCHES.slice(0, Math.max(1, Math.min(this.maxRequests, STAGE_BATCHES.length)));
@@ -47,7 +49,7 @@ export class InvestigationOrchestrator {
               hypotheses: stageOutput.hypotheses.map((hypothesis) => validateHypothesisEvidence(hypothesis, eventIds)),
               source: response.source
             }
-          : deterministicConclusion(stage, context));
+          : deterministicConclusion(stage, context, analysis));
       }
       onProgress?.({
         incidentId: context.incident.id,
@@ -84,8 +86,10 @@ export interface InvestigationProgress {
   state: "running" | "complete";
 }
 
-function deterministicConclusion(stage: InvestigationStage, context: InvestigationContext): StageConclusion {
-  return {
+// Used when a model call fails or returns unusable output. The root-cause
+// stage carries the ranked suspects so recovery still has a target.
+function deterministicConclusion(stage: InvestigationStage, context: InvestigationContext, analysis: RootCauseAnalysis): StageConclusion {
+  const base: StageConclusion = {
     stage,
     summary: deterministicSummary(stage, context.events),
     evidenceIds: context.events.filter((event) => event.severity === "critical" || event.severity === "error").slice(0, 10).map((event) => event.id),
@@ -93,6 +97,17 @@ function deterministicConclusion(stage: InvestigationStage, context: Investigati
     hypotheses: [],
     source: "DETERMINISTIC"
   };
+  const lead = analysis.hypotheses[0];
+  if (!lead) return base;
+  if (stage === "root-cause") {
+    return { ...base, summary: `${base.summary} Ranked origin: ${lead.description}`, evidenceIds: lead.supportingEvidenceIds, hypotheses: analysis.hypotheses };
+  }
+  if (stage === "recovery" && analysis.recovery) {
+    const { type, target, reason } = analysis.recovery;
+    return { ...base, actions: [`Approve ${type} on ${target}. ${reason}`] };
+  }
+  if (stage === "verification") return { ...base, actions: lead.verificationActions };
+  return base;
 }
 
 function buildEvidence(context: InvestigationContext): Evidence[] {

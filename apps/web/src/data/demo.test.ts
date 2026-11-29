@@ -1,3 +1,4 @@
+import { analyzeRootCause } from "@incidentiq/telemetry/root-cause";
 import { describe, expect, it } from "vitest";
 import { buildScenario } from "./demo";
 
@@ -16,5 +17,18 @@ describe("hosted demo scenarios", () => {
     expect(incident.source).toBe("hosted-replay");
     expect(events.every((event) => event.metadata.source === "synthetic-replay")).toBe(true);
     expect(events.some((event) => event.message.includes("demo-token-not-real"))).toBe(true);
+  });
+
+  it("lets the deterministic ranker reach each scenario's origin from telemetry alone", () => {
+    for (const scenario of ["database", "payment", "network"] as const) {
+      const { events, incident } = buildScenario(scenario);
+      expect(analyzeRootCause(events).suspects[0]?.service).toBe(incident.hypotheses[0]?.affectedService);
+    }
+  });
+
+  it("keeps healthy services out of the affected list", () => {
+    const { incident, services } = buildScenario("network");
+    expect(incident.affectedServices).not.toContain("payments");
+    expect(services.find((service) => service.id === "payments")?.health).toBe("healthy");
   });
 });
