@@ -92,12 +92,7 @@ button {
   width: 31px;
   height: 31px;
   border-radius: 8px;
-  display: grid;
-  place-items: center;
-  background: var(--accent);
-  color: #05201d;
-  font-weight: 700;
-  font-size: 12px;
+  object-fit: cover;
 }
 .sidebar nav {
   margin-top: 26px;

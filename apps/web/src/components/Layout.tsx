@@ -58,7 +58,7 @@ export function Layout({ children, settings, source, collectorStatus, collectorM
         </a>
         <aside className={`sidebar ${mobileOpen ? "mobile-open" : ""}`} aria-label="Primary navigation">
           <div className="brand">
-            <span className="brand-mark">IQ</span>
+            <img className="brand-mark" src="/incidentiq-logo.png" alt="IncidentIQ" />
             {!collapsed && (
               <span>
                 IncidentIQ<small>Hybrid SRE</small>
