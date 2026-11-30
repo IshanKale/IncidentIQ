@@ -68,7 +68,7 @@ export function IncidentPage({ incident, events, onRecover }: IncidentPageProps)
               const event = byId.get(evidence.eventId);
               return (
                 <Link className="evidence-row" to={logsLink(evidence.eventId)} key={evidence.id}>
-                  <span>{evidence.id}</span>
+                  <span title={evidence.id}>{evidence.id}</span>
                   <div>
                     <strong>{evidence.summary}</strong>
                     <small>{event ? `${event.service} · ${new Date(event.timestamp).toLocaleTimeString()}` : "Event left the buffer; unverified"}</small>

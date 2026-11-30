@@ -765,7 +765,7 @@ main {
 }
 .evidence-row {
   display: grid;
-  grid-template-columns: 42px 1fr auto;
+  grid-template-columns: minmax(0, 96px) minmax(0, 1fr) auto;
   gap: 10px;
   padding: 11px 0;
   border-top: 1px solid var(--border);
@@ -776,11 +776,15 @@ main {
   font-family: "DM Mono", monospace;
   color: var(--accent);
   font-size: 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .evidence-row div {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
 }
 .evidence-row strong {
   font-size: 10px;
